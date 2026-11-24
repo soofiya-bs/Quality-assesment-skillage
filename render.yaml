@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: skillage-feedback
+    runtime: docker
+    region: singapore
+    plan: 0.5c-512mb
+    healthCheckPath: /api/health
+    disk: { name: data, mountPath: /data, sizeGB: 1 }
+    envVars:
+      - { key: SETUP_KEY, generateValue: true }
