@@ -1,191 +1,332 @@
-import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { test } from 'node:test';
-import { createClient } from '@libsql/client';
-import { migrate } from 'drizzle-orm/libsql/migrator';
+process.env.PGLITE_DIR = "memory://";
+delete process.env.DATABASE_URL;
 
-// A throwaway database, set before anything opens one.
-process.env.DATABASE_URL = `file:${join(mkdtempSync(join(tmpdir(), 'skillage-')), 'test.db').replaceAll('\\', '/')}`;
-const { db, schema } = await import('../src/lib/db/index.ts');
-await migrate(db, { migrationsFolder: './drizzle' });
-const { getConfig, getPublicForm, saveConfig, batchCounts, allReportColumns, ConflictError } = await import('../src/lib/server/forms.ts');
-const { submitFeedback } = await import('../src/lib/server/submit.ts');
-const { workbookStream } = await import('../src/lib/server/workbook.ts');
-const { copyDatabase } = await import('../src/lib/server/backup.ts');
-const ExcelJS = (await import('exceljs')).default;
-async function buildWorkbook() {
-  const chunks: Buffer[] = [];
-  for await (const c of workbookStream()) chunks.push(c as Buffer);
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(Buffer.concat(chunks) as never);
-  return wb;
-}
-const { getResponse, listResponses, deleteResponse } = await import('../src/lib/server/responses.ts');
-const { cleanConfig } = await import('../src/lib/form/clean.ts');
-const L = await import('../src/lib/form/logic.ts');
-const { DEFAULT_LEVELS } = await import('../src/lib/form/default-form.ts');
-import type { Answers, FormConfig, Level, PublicForm } from '../src/lib/form/types.ts';
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import ExcelJS from "exceljs";
+import { analyse, sheetColumns } from "../src/lib/analysis";
+import { closeDb, getDb, type DB } from "../src/lib/db";
+import { migrateDb } from "../src/lib/db/migrate";
+import { responses, submissions } from "../src/lib/db/schema";
+import { buildWorkbook } from "../src/lib/excel";
+import { allQuestions, DEFAULT_FACULTY, DEFAULT_SUBJECTS, LEVELS, resolveLevel } from "../src/lib/form/levels";
+import type { Answers, LevelId, ResolvedLevel } from "../src/lib/form/types";
+import { SKIP, validateAnswers } from "../src/lib/form/validate";
+import { createBatch, deleteBatch, listAllResponses, listBatches, listResponses, updateBatch } from "../src/lib/server/admin-data";
+import { inferDepartment } from "../src/lib/departments";
+import { analyseOverall, responseScore, THEMES } from "../src/lib/overall";
+import { buildOverallWorkbook } from "../src/lib/excel";
+import { openBatches, submittedLevels, submitFeedback } from "../src/lib/server/feedback";
 
-const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS };
 
-/** A valid answer to every question. */
-function fill(level: Level, text = 'Good'): Answers {
+/** A complete, valid set of answers for a level (picks option `pick` everywhere). */
+function fill(level: ResolvedLevel, pick = 0, score = 4): Answers {
   const a: Answers = {};
-  for (const q of L.levelQuestions(level)) for (const p of q.parts) for (const c of L.partColumns(q, p)) {
-    a[c.key] = p.type === 'single' ? p.options![0] : p.type === 'multi' ? [p.options![0]] : p.type === 'matrix' ? p.scale!.at(-1)! : p.type === 'grid' || c.rating ? '4'
-      : p.type === 'check' ? 'Agreed' : p.type === 'date' ? '2026-11-24' : text;
+  for (const q of allQuestions(level)) {
+    switch (q.type) {
+      case "single":
+        a[q.id] = q.options[Math.min(pick, q.options.length - 1)];
+        break;
+      case "multi":
+        a[q.id] = [q.options[0]];
+        break;
+      case "grid": {
+        const cols = q.columns?.length ?? 5;
+        a[q.id] = Object.fromEntries(q.rows.map((r) => [r, Math.min(score, cols)]));
+        if (q.nameField?.source === "faculty") a[q.id + "__name"] = settings.faculty[0];
+        else if (q.nameField) a[q.id + "__name"] = "Counsellor A";
+        break;
+      }
+      case "matrix":
+        a[q.id] = Object.fromEntries(q.rows.map((r) => [r, Object.fromEntries(q.columns.map((c) => [c, score]))]));
+        break;
+      case "text":
+        a[q.id] = "The sessions were helpful and the faculty were supportive. More practical sessions please.";
+        break;
+      case "names":
+        a[q.id] = q.source === "faculty" ? settings.faculty.slice(0, 2) : ["Interviewer One"];
+        break;
+      case "pledge":
+        a[q.id] = true;
+        break;
+    }
   }
   return a;
 }
-let n = 0;
-const submission = (form: PublicForm, levelId: string, batch: string, more = {}) =>
-  ({ version: form.version, id: `test-response-${++n}`, batch, level: levelId, date: '2026-11-24', answers: fill(form.levels.find((l) => l.id === levelId)!), ...more });
 
-test('the starting form has all 68 questions of the PDF', async () => {
-  const count = (l: Level) => [l.name, L.levelQuestions(l).length, L.levelQuestions(l).flatMap(L.questionColumns).length];
-  assert.deepEqual(L.resolveLevels(await getConfig()).map(count), [['Initial Level', 14, 40], ['Progress Level', 21, 143], ['Development Level', 16, 98], ['Final Level', 17, 33]]);
-  const keys = (await allReportColumns()).map((c) => c.key);
-  assert.equal(new Set(keys).size, keys.length);
+describe("form content from the PDF", () => {
+  it("has all four levels with every section", () => {
+    assert.deepEqual(
+      LEVELS.map((l) => [l.id, l.sections.map((s) => s.title)]),
+      [
+        ["initial", ["Pre-Admission Experiences", "Life Lab Programme", "Edusap Account Access and Technical Support", "Classroom Environment", "Faculty and Staff Interaction", "Suggestions", "Commitment"]],
+        ["progress", ["Academic Progress & Syllabus Delivery", "Activities, Programmes & Skill Development", "Mock Interview & Career Preparation", "Faculty Performance & Academic Support", "Classroom Environment"]],
+        ["development", ["Academic Development", "Learning Activities And Exposure", "Faculty Effectiveness", "Personal And Professional Development", "Suggestions And Improvements"]],
+        ["final", ["Facilities And Academic Quality", "Activities And Academic Exposure", "Internship Participation & Development", "Personal And Professional Development", "Overall Course Experience", "Open Letter"]],
+      ],
+    );
+  });
+
+  it("has the expected number of questions per level", () => {
+    const counts = Object.fromEntries(LEVELS.map((l) => [l.id, l.sections.flatMap((s) => s.questions).length]));
+    // Initial 16, Progress 24, Development 16, Final 17 (each "Share your experience" / "Reason" box counts as its own question).
+    assert.deepEqual(counts, { initial: 16, progress: 24, development: 16, final: 17 });
+  });
+
+  it("has unique question ids", () => {
+    const ids = LEVELS.flatMap((l) => l.sections.flatMap((s) => s.questions.map((q) => q.id)));
+    assert.equal(new Set(ids).size, ids.length);
+  });
+
+  it("lists all 13 faculty members in the rating tables", () => {
+    const lvl = resolveLevel("progress", settings);
+    const m = allQuestions(lvl).find((q) => q.id === "p_fac_matrix");
+    assert.ok(m && m.type === "matrix");
+    assert.equal(m.rows.length, 13);
+    assert.equal(m.columns.length, 6);
+  });
 });
 
-test('the starting form survives its own checks unchanged', async () => {
-  const c = await getConfig(), cleaned = cleanConfig(copy(c));
-  const strip = (l: Level[]) => l.map((x) => ({ ...x, closed: !!x.closed }));
-  assert.deepEqual(copy(cleaned.levels), copy(strip(c.levels)));
+describe("overall analysis rules", () => {
+  it("puts every rating question in exactly one theme", () => {
+    const rated = LEVELS.flatMap((l) => l.sections.flatMap((s) => s.questions))
+      .filter((q) => q.type === "grid" || q.type === "matrix" || (q.type === "single" && q.scores))
+      .map((q) => q.id);
+    const themed = THEMES.flatMap((t) => t.questions);
+    assert.deepEqual([...themed].sort(), [...rated].sort());
+    assert.equal(new Set(themed).size, themed.length);
+  });
+
+  it("works out departments from batch names", () => {
+    assert.equal(inferDepartment("BAHM-14"), "Business Administration and Hospital Management");
+    assert.equal(inferDepartment("bahm 17"), "Business Administration and Hospital Management");
+    assert.equal(inferDepartment("DM-16"), "Digital Marketing");
+    assert.equal(inferDepartment("XYZ-1"), "Other");
+  });
+
+  it("scores a response on the same 0–5 footing for every level", () => {
+    for (const l of LEVELS) {
+      const lvl = resolveLevel(l.id, settings);
+      assert.equal(responseScore(validateAnswers(lvl, fill(lvl, 0, 4), settings).answers) !== null, true);
+    }
+    const fin = resolveLevel("final", settings);
+    // 4-point "improvement" grid at its top (4/4) counts as 5/5.
+    assert.equal(responseScore({ f_dev: { "Soft skills": 4 } }), 5);
+    void fin;
+  });
 });
 
-test('every level can be submitted, and each batch gets its own sheet', async () => {
-  const form = await getPublicForm();
-  for (const l of form.levels) assert.deepEqual(await submitFeedback(submission(form, l.id, 'BA-01')), { ok: true, batch: 'BA-01' });
-  assert.equal((await submitFeedback(submission(form, 'F', 'ba 01'))).ok, true); // same batch
-  assert.equal((await submitFeedback(submission(form, 'F', 'HM/02'))).ok, true);
-  assert.deepEqual((await batchCounts()).map((b) => [b.name, b.total]), [['BA-01', 5], ['HM-02', 1]]);
-  const wb = await buildWorkbook();
-  assert.deepEqual(wb.worksheets.map((w) => [w.name, w.rowCount]), [['BA-01', 8], ['HM-02', 4]]);
-  const filled = (r: number) => { let k = 0; wb.worksheets[0].getRow(r).eachCell((c) => { if (c.value !== null) k++; }); return k; };
-  assert.deepEqual([4, 5, 6, 7].map(filled), [40, 143, 98, 33].map((x) => x + 5)); // answers + 4 details + level mark
+describe("validation", () => {
+  const level = resolveLevel("initial", settings);
+
+  it("accepts a complete form and reports missing required answers", () => {
+    assert.deepEqual(validateAnswers(level, fill(level), settings).errors, {});
+    const { errors } = validateAnswers(level, {}, settings);
+    assert.ok(errors.i_source && errors.i_counsellor && errors.i_pledge);
+    assert.equal(errors.i_suggestions, undefined, "written answers are optional");
+  });
+
+  it("skips Life Lab ratings when not attended, and drops them if sent", () => {
+    const a = { ...fill(level), i_lifelab: "No" };
+    const { answers, errors } = validateAnswers(level, a, settings);
+    assert.deepEqual(errors, {});
+    assert.equal(answers.i_lifelab_dev, undefined);
+  });
+
+  it("enforces exclusive options, max picks and Other text", () => {
+    const a = fill(level);
+    a.i_edusap_issues = ["Login difficulties", "No technical issues experienced."];
+    a.i_source = "Other";
+    const { errors } = validateAnswers(level, a, settings);
+    assert.match(errors.i_edusap_issues, /can’t be combined/);
+    assert.match(errors.i_source, /Other/);
+
+    const dev = resolveLevel("development", settings);
+    const d = fill(dev);
+    d.d_skills = ["Confidence", "Problem-Solving", "Time Management", "Professional Behaviour"];
+    assert.match(validateAnswers(dev, d, settings).errors.d_skills, /up to 3/);
+  });
+
+  it("lets students skip faculty who did not teach them, but not half-rate one", () => {
+    const lvl = resolveLevel("progress", settings);
+    const a = fill(lvl);
+    const m = a.p_fac_matrix as Record<string, unknown>;
+    m["Sajeer Sir"] = SKIP;
+    assert.equal(validateAnswers(lvl, a, settings).errors.p_fac_matrix, undefined);
+    m["Hiba Mam"] = { Teaching: 5 };
+    assert.match(validateAnswers(lvl, a, settings).errors.p_fac_matrix, /Hiba Mam/);
+  });
+
+  it("rejects out-of-range scores and unknown options", () => {
+    const a = fill(level);
+    a.i_counsellor = { "Course details": 9, "Course fees": 3, "Course syllabus": 3, "Learning outcomes": 3 };
+    a.i_lifelab = "Maybe";
+    const { errors } = validateAnswers(level, a, settings);
+    assert.ok(errors.i_counsellor && errors.i_lifelab);
+  });
 });
 
-test('a retried submission is stored once and not changed', async () => {
-  const form = await getPublicForm(), s = submission(form, 'F', 'RETRY');
-  await submitFeedback(s);
-  await submitFeedback({ ...s, answers: fill(form.levels[3], 'Changed') });
-  assert.equal((await batchCounts()).find((b) => b.name === 'RETRY')!.total, 1);
-  assert.ok(!JSON.stringify(await getResponse(s.id)).includes('Changed'));
-});
+describe("submitting and analysing (database)", () => {
+  let db: DB;
+  let batchA: number;
+  let batchB: number;
 
-test('text that looks like a formula stays text', async () => {
-  const form = await getPublicForm(), s = submission(form, 'F', 'FORMULA');
-  s.answers = fill(form.levels[3], '=HYPERLINK("x")');
-  await submitFeedback(s);
-  const ws = (await buildWorkbook()).getWorksheet('FORMULA')!;
-  let found = 0;
-  ws.eachRow((r) => r.eachCell((c) => { assert.equal(c.formula, undefined); if (c.value === '=HYPERLINK("x")') found++; }));
-  assert.ok(found > 5);
-});
+  before(async () => {
+    await migrateDb({ adminEmail: "admin@test.local", adminPassword: "a-long-test-password" });
+    db = await getDb();
+    const a = await createBatch(db, "BA-01");
+    const b = await createBatch(db, "HM-02");
+    assert.ok("id" in a && "id" in b);
+    batchA = a.id;
+    batchB = b.id;
+  });
+  after(closeDb);
 
-test('bad submissions are refused', async () => {
-  const form = await getPublicForm();
-  const refused = async (change: (s: ReturnType<typeof submission>) => void) => { const s = submission(form, 'F', 'X'); change(s); const r = await submitFeedback(s); assert.equal(r.ok, false); };
-  await refused((s) => { delete s.answers['F.all.2.choice']; });
-  await refused((s) => { s.answers['F.all.2.choice'] = 'Maybe'; });
-  await refused((s) => { s.answers['F.qua.1.rate.seating-arrangements'] = '6'; });
-  await refused((s) => { s.answers['F.int.1.choices'] = ['Sales Intern', 'Not attended']; });
-  await refused((s) => { s.answers['F.let.12.text'] = ['a'] as never; });
-  await refused((s) => { s.batch = " '// "; });
-  await refused((s) => { s.date = '2026-02-31'; });
-  await refused((s) => { s.level = 'nope'; });
-  for (const junk of [null, 1, 'x', [], {}, { answers: 5 }]) assert.equal((await submitFeedback(junk)).ok, false);
-});
+  it("treats BA-01 / ba 01 / BA_01 as the same batch", async () => {
+    assert.ok("error" in (await createBatch(db, "ba 01")));
+    assert.ok("error" in (await createBatch(db, "BA_01")));
+  });
 
-test('skipped questions are stored as N/A', async () => {
-  const form = await getPublicForm(), s = submission(form, 'I', 'SKIP');
-  s.answers['I.lab.1.choice'] = 'No';
-  for (const k of Object.keys(s.answers)) if (/^I\.lab\.[23]/.test(k)) delete s.answers[k];
-  assert.equal((await submitFeedback(s)).ok, true);
-  const lab = (await getResponse(s.id)).sections.find((x) => x.title === 'Life Lab Programme')!;
-  assert.ok(lab.questions.slice(1).every((q) => q.answers.every((a) => a.value === 'N/A')));
-});
+  it("only shows open batches to students", async () => {
+    assert.equal((await openBatches(db)).length, 0);
+    await updateBatch(db, batchA, { openLevels: ["final"] });
+    await updateBatch(db, batchB, { openLevels: ["final"] });
+    assert.equal((await openBatches(db)).length, 2);
+  });
 
-test('admin edits reach students, keep old answers, and cannot be overwritten by a stale page', async () => {
-  const c = copy(await getConfig()) as FormConfig, before = await getPublicForm();
-  c.faculty[0].name = 'Sajeer Ahmed Sir';
-  c.faculty[1].off = true;
-  c.batches = [{ name: 'BA-01', open: true }, { name: 'OLD', open: false }];
-  c.levels[0].sections[1].questions[0].parts[0].options = ['Yes', 'Not yet'];
-  c.levels[0].sections[1].questions[1].naWhen!.is = 'Not yet';
-  c.levels[3].sections[0].questions[1].off = true;
-  c.levels[3].sections[0].questions.push({ id: 'library', n: '5', text: 'How was the library?', parts: [{ k: 'p1', type: 'text' }] });
-  const saved = await saveConfig(c, c.version, 'a@b.c');
-  assert.equal(saved.version, c.version + 1);
-  await assert.rejects(saveConfig(c, c.version, 'a@b.c'), ConflictError);
-  assert.equal(saved.levels[0].sections[1].questions[1].naWhen!.is, 'Not yet');
-  assert.equal(saved.levels[0].sections[1].questions[2].naWhen, undefined); // its option no longer exists
+  it("saves a submission anonymously and blocks a second one under the same name", async () => {
+    const level = resolveLevel("final", settings);
+    const ok = await submitFeedback(db, { batchId: batchA, level: "final", name: "Asha  K", answers: fill(level) }, "2026-12-03");
+    assert.deepEqual(ok, { ok: true });
+    const again = await submitFeedback(db, { batchId: batchA, level: "final", name: "asha k", answers: fill(level) }, "2026-12-03");
+    assert.equal(again.ok, false);
+    assert.equal(!again.ok && again.status, 409);
 
-  const after = await getPublicForm();
-  assert.deepEqual(after.batches, ['BA-01']);
-  assert.ok(after.faculty.includes('Sajeer Ahmed Sir') && !after.faculty.includes('Luthufulla Sir'));
-  const stale = await submitFeedback(submission(before, 'F', 'BA-01'));
-  assert.ok(!stale.ok && stale.stale && stale.fields?.['library.p1']);
-  assert.equal((await submitFeedback(submission(after, 'F', 'OLD'))).ok, false);
-  assert.equal((await submitFeedback(submission(after, 'F', 'HM-02'))).ok, false);
-  assert.equal((await submitFeedback(submission(after, 'F', 'ba_01'))).ok, true);
+    const [resp] = await db.select().from(responses);
+    assert.ok(!JSON.stringify(resp).toLowerCase().includes("asha"), "the response row holds no name");
+    const subs = await db.select().from(submissions);
+    assert.equal(subs.length, 1);
+    assert.equal(subs[0].studentName, "Asha K");
+  });
 
-  const heads = await allReportColumns(), has = (k: string) => heads.find((h) => h.key === k);
-  assert.match(has('P.fac.4.grid.sajeer-sir.teaching')!.label, /Sajeer Ahmed Sir/);
-  assert.ok(has('P.fac.4.grid.luthufulla-sir.teaching') && has('F.qua.2.text') && has('library.p1')); // hidden ones keep headings
-  assert.ok((await batchCounts()).some((b) => b.name === 'HM-02')); // unlisted batch keeps its responses
-});
+  it("refuses closed batches, wrong levels and incomplete answers", async () => {
+    const level = resolveLevel("final", settings);
+    assert.equal((await submitFeedback(db, { batchId: batchA, level: "initial", name: "Bilal", answers: {} }, "2026-12-03")).ok, false);
+    const bad = await submitFeedback(db, { batchId: batchA, level: "final", name: "Bilal", answers: {} }, "2026-12-03");
+    assert.ok(!bad.ok && bad.errors && bad.errors.f_overall);
+    await updateBatch(db, batchB, { openLevels: [] });
+    const closed = await submitFeedback(db, { batchId: batchB, level: "final", name: "Chitra", answers: fill(level) }, "2026-12-03");
+    assert.equal(!closed.ok && closed.status, 409);
+    await updateBatch(db, batchB, { openLevels: ["final"] });
+  });
 
-test('invalid edits are refused with a reason', async () => {
-  const c = await getConfig();
-  const refuse = (re: RegExp, change: (x: FormConfig) => void) => { const x = copy(c); change(x); assert.throws(() => cleanConfig(x), re); };
-  refuse(/appears twice/, (x) => { x.faculty[1].name = x.faculty[0].name; });
-  refuse(/cannot be empty/, (x) => { x.levels[0].sections[0].questions[0].text = ' '; });
-  refuse(/at least two/, (x) => { x.levels[0].sections[0].questions[0].parts[0].options = ['one']; });
-  refuse(/at least one level/, (x) => { x.levels = []; });
-  refuse(/internal ID/, (x) => { x.levels[0].id = '<b>'; });
-  refuse(/Batch/, (x) => { x.batches.push({ name: 'ba 01', open: true }); });
-  for (const junk of [null, 5, [], {}, { levels: 'x' }]) assert.throws(() => cleanConfig(junk));
-});
+  it("handles many students submitting at the same time", async () => {
+    const level = resolveLevel("final", settings);
+    const results = await Promise.all(
+      Array.from({ length: 60 }, (_, i) =>
+        submitFeedback(
+          db,
+          { batchId: i % 2 ? batchA : batchB, level: "final", name: `Student ${i}`, answers: fill(level, i % 5, (i % 5) + 1) },
+          "2026-12-03",
+        ),
+      ),
+    );
+    assert.ok(results.every((r) => r.ok));
+    assert.equal((await listResponses(db, "final")).length, 61);
+    assert.equal((await listResponses(db, "final", batchB)).length, 30);
+  });
 
-test('closing the form or a level stops submissions', async () => {
-  let c = copy(await getConfig());
-  c.levels[0].closed = true;
-  c = await saveConfig(c, c.version, 'a@b.c');
-  const form = await getPublicForm();
-  assert.ok(!form.levels.some((l) => l.id === 'I'));
-  c = copy(c); c.settings.open = false; c.settings.closedMessage = 'Closed now';
-  await saveConfig(c, c.version, 'a@b.c');
-  const r = await submitFeedback(submission(form, 'F', 'BA-01'));
-  assert.ok(!r.ok && r.error === 'Closed now');
-});
+  it("builds the analysis and the sheet columns", async () => {
+    const level = resolveLevel("final", settings);
+    const rows = await listResponses(db, "final");
+    const a = analyse(level, rows);
+    assert.equal(a.total, 61);
+    assert.deepEqual(a.byBatch.map((b) => [b.batch, b.n]), [["BA-01", 31], ["HM-02", 30]]);
+    assert.ok(a.overall5 !== null && a.overall5 > 0 && a.overall5 <= 5);
+    assert.ok(a.strengths.length > 0 && a.concerns.length > 0);
+    const rec = a.sections.flatMap((s) => s.items).find((i) => i.q.id === "f_recommend");
+    assert.ok(rec && rec.kind === "choice");
+    assert.equal(rec.options.reduce((x, o) => x + o.count, 0), 61);
+    const letter = a.sections.flatMap((s) => s.items).find((i) => i.q.id === "f_letter");
+    assert.ok(letter && letter.kind === "text" && letter.terms.some((t) => t.term === "sessions"));
 
-test('responses can be listed, filtered and deleted', async () => {
-  const all = await listResponses({ batch: '', level: '', page: 1 });
-  const some = await listResponses({ batch: 'ba 01', level: 'F', page: 1 });
-  assert.ok(some.total > 0 && some.total < all.total && some.rows.every((r) => r.batch === 'BA-01' && r.levelId === 'F'));
-  await deleteResponse(some.rows[0].id);
-  assert.equal((await listResponses({ batch: '', level: '', page: 1 })).total, all.total - 1);
-  await assert.rejects(getResponse(some.rows[0].id), /no longer exists/);
-});
+    const cols = sheetColumns(level, rows);
+    assert.ok(cols.find((c) => c.key === "f_activities:Internship"));
+    assert.equal(cols.find((c) => c.key === "f_letter")?.get(rows[0].answers)?.toString().slice(0, 12), "The sessions");
+  });
 
-test('a backup is a complete, usable copy without sign-in sessions', async () => {
-  await db.insert(schema.admins).values({ id: 'a', email: 'a@b.c', name: 'A', passwordHash: 'x:y', createdAt: new Date() });
-  await db.insert(schema.sessions).values({ tokenHash: 't', adminId: 'a', expiresAt: new Date() });
-  const file = join(mkdtempSync(join(tmpdir(), 'skillage-')), 'backup.db');
-  await copyDatabase(file);
-  const copyDb = createClient({ url: `file:${file.replaceAll('\\', '/')}` });
-  const n = async (t: string) => Number((await copyDb.execute(`select count(*) n from ${t}`)).rows[0].n);
-  assert.equal(await n('responses'), (await listResponses({ batch: '', level: '', page: 1 })).total);
-  assert.equal(await n('admins'), 1);
-  assert.equal(await n('sessions'), 0);
-  copyDb.close();
-});
+  it("exports Excel with one tab per batch and Analysis last", async () => {
+    const level = resolveLevel("final", settings);
+    const buf = await buildWorkbook(level, await listResponses(db, "final"));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as never);
+    assert.deepEqual(wb.worksheets.map((w) => w.name), ["BA-01", "HM-02", "Analysis"]);
+    assert.equal(wb.getWorksheet("BA-01")!.rowCount, 2 + 31);
+  });
 
-test('every question id and answer key is unique', () => {
-  const keys = DEFAULT_LEVELS.flatMap((l) => L.levelQuestions(l)).flatMap((q) => q.parts.map((p) => `${q.id}.${p.k}`));
-  assert.equal(new Set(keys).size, keys.length);
+  it("works for every level's analysis and export, even with no responses", async () => {
+    for (const id of ["initial", "progress", "development"] as LevelId[]) {
+      const level = resolveLevel(id, settings);
+      assert.equal(analyse(level, []).total, 0);
+      const filled = [{ id: "x", batch: "BA-01", submittedOn: "2026-12-03", answers: validateAnswers(level, fill(level), settings).answers }];
+      assert.equal(analyse(level, filled).total, 1);
+      await buildWorkbook(level, filled);
+    }
+  });
+
+  it("builds the overall analysis per batch, department and whole academy", async () => {
+    const dm = await createBatch(db, "DM-13");
+    assert.ok("id" in dm);
+    await updateBatch(db, dm.id, { openLevels: ["progress"] });
+    const prog = resolveLevel("progress", settings);
+    for (let i = 0; i < 5; i++) {
+      const r = await submitFeedback(db, { batchId: dm.id, level: "progress", name: `DM student ${i}`, answers: fill(prog, 0, 2) }, "2026-12-03");
+      assert.ok(r.ok);
+    }
+    const batches = await listBatches(db);
+    assert.equal(batches.find((b) => b.name === "DM-13")?.department, "Digital Marketing");
+    const o = analyseOverall(await listAllResponses(db), batches.map((b) => ({ name: b.name, department: b.department })));
+    assert.equal(o.whole.responses, 66);
+    assert.equal(o.whole.byLevel.final.n, 61);
+    assert.equal(o.whole.byLevel.progress.n, 5);
+    const dmStat = o.departments.find((d) => d.name === "Digital Marketing");
+    assert.ok(dmStat && dmStat.responses === 5);
+    // Classroom is rated only on the 1–5 grid, where every answer was 2.
+    assert.equal(dmStat.themes.find((t) => t.name === "Classroom & facilities")?.score, 2);
+    assert.ok(dmStat.overall !== null && dmStat.overall > 1 && dmStat.overall < 5);
+    assert.equal(o.batches.find((b) => b.name === "DM-13")?.department, "Digital Marketing");
+    assert.ok(o.faculty.length === 13, "faculty ranking comes from the Progress table");
+    assert.ok(o.highlights.some((h) => h.startsWith("Across all levels")));
+    const buf = await buildOverallWorkbook(o);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as never);
+    assert.deepEqual(wb.worksheets.map((w) => w.name), ["Overall", "By department", "By batch"]);
+  });
+
+  it("lets a batch have several levels open, each submitted once per student", async () => {
+    const b = await createBatch(db, "BAHM-14");
+    assert.ok("id" in b);
+    await updateBatch(db, b.id, { openLevels: ["final", "initial", "progress"] });
+    const open = (await openBatches(db)).find((x) => x.name === "BAHM-14");
+    assert.deepEqual(open?.levels, ["initial", "progress", "final"], "kept in course order");
+
+    const ini = resolveLevel("initial", settings);
+    const prog = resolveLevel("progress", settings);
+    const dev = resolveLevel("development", settings);
+    assert.ok((await submitFeedback(db, { batchId: b.id, level: "initial", name: "Farah", answers: fill(ini) }, "2026-12-03")).ok);
+    assert.ok((await submitFeedback(db, { batchId: b.id, level: "progress", name: "Farah", answers: fill(prog) }, "2026-12-03")).ok);
+    const again = await submitFeedback(db, { batchId: b.id, level: "initial", name: "farah", answers: fill(ini) }, "2026-12-03");
+    assert.equal(!again.ok && again.status, 409);
+    const notOpen = await submitFeedback(db, { batchId: b.id, level: "development", name: "Farah", answers: fill(dev) }, "2026-12-03");
+    assert.equal(!notOpen.ok && notOpen.status, 409);
+    assert.deepEqual(await submittedLevels(db, b.id, "farah"), ["initial", "progress"]);
+
+    await updateBatch(db, b.id, { openLevels: [] });
+    assert.equal((await openBatches(db)).find((x) => x.name === "BAHM-14"), undefined);
+  });
+
+  it("does not delete a batch that has feedback", async () => {
+    assert.ok("error" in (await deleteBatch(db, batchA)));
+  });
 });
