@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/server/auth";
 import Link from "next/link";
 import { AnalysisView } from "@/components/admin/AnalysisView";
 import { BatchFilter } from "@/components/admin/BatchFilter";
@@ -14,6 +15,9 @@ import { getSettings } from "@/lib/server/settings";
 type Props = { searchParams: Promise<{ level?: string; batch?: string }> };
 
 export default async function ResponsesPage({ searchParams }: Props) {
+  // Checked here as well as in the layout: Next.js renders a page alongside its layout,
+  // so a layout-only check would still let the page's data into the response.
+  await requireAdmin();
   const sp = await searchParams;
   const levelId: LevelId | "all" = sp.level === "all" ? "all" : isLevelId(sp.level) ? sp.level : "initial";
   const batchId = Number(sp.batch) || undefined;

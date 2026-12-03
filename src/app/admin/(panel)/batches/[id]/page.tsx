@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/server/auth";
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,6 +12,9 @@ import { completionList } from "@/lib/server/admin-data";
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ level?: string }> };
 
 export default async function CompletionPage({ params, searchParams }: Props) {
+  // Checked here as well as in the layout: Next.js renders a page alongside its layout,
+  // so a layout-only check would still let the page's data into the response.
+  await requireAdmin();
   const id = Number((await params).id);
   const sp = await searchParams;
   const level = isLevelId(sp.level) ? sp.level : "initial";

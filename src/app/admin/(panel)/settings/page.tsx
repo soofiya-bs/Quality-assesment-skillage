@@ -1,8 +1,12 @@
+import { requireAdmin } from "@/lib/server/auth";
 import { ListEditor, PasswordForm } from "@/components/admin/SettingsForms";
 import { getDb } from "@/lib/db";
 import { getSettings } from "@/lib/server/settings";
 
 export default async function SettingsPage() {
+  // Checked here as well as in the layout: Next.js renders a page alongside its layout,
+  // so a layout-only check would still let the page's data into the response.
+  await requireAdmin();
   const s = await getSettings(await getDb());
   return (
     <>

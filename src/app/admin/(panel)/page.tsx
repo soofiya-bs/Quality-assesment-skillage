@@ -1,9 +1,13 @@
+import { requireAdmin } from "@/lib/server/auth";
 import { BatchManager } from "@/components/admin/BatchManager";
 import { getDb } from "@/lib/db";
 import { LEVELS } from "@/lib/form/levels";
 import { listBatches } from "@/lib/server/admin-data";
 
 export default async function BatchesPage() {
+  // Checked here as well as in the layout: Next.js renders a page alongside its layout,
+  // so a layout-only check would still let the page's data into the response.
+  await requireAdmin();
   const batches = await listBatches(await getDb());
   const levels = LEVELS.map((l) => ({ id: l.id, short: l.short }));
   return (
