@@ -19,7 +19,16 @@ async function open(): Promise<DB> {
     const { default: postgres } = await import("postgres");
     const { drizzle } = await import("drizzle-orm/postgres-js");
     // prepare:false keeps it compatible with connection poolers (Neon/Supabase "pooled" URLs).
-    const client = postgres(url, { prepare: false, max: Number(process.env.DB_POOL_MAX ?? 5), idle_timeout: 20 });
+    // A small pool per server instance: Vercel runs several instances side by side, and the
+    // Neon pooler fans them in, so a few connections each is plenty and stays inside free limits.
+    // Timeouts stop a slow or sleeping database from holding a request open.
+    const client = postgres(url, {
+      prepare: false,
+      max: Number(process.env.DB_POOL_MAX ?? 3),
+      idle_timeout: 20,
+      connect_timeout: 15,
+      max_lifetime: 60 * 30,
+    });
     holder.close = () => client.end();
     return drizzle(client, { schema });
   }

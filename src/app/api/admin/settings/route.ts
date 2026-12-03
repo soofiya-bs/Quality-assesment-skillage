@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/db";
+import { settingsChanged } from "@/lib/server/cache";
 import { adminGuard, fail, json, readJson } from "@/lib/server/http";
 import { cleanList, saveSetting } from "@/lib/server/settings";
 
@@ -18,5 +19,6 @@ export async function PUT(req: Request) {
     if (!list) return fail(`The ${key} list needs at least one name (and at most 60).`);
     await saveSetting(db, key, list);
   }
+  settingsChanged();
   return json({ ok: true });
 }

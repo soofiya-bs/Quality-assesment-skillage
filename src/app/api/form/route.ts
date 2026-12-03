@@ -1,9 +1,9 @@
 import { getDb } from "@/lib/db";
 import { getLevel, resolveLevel } from "@/lib/form/levels";
 import { isLevelId } from "@/lib/form/types";
-import { checkName, findOpenBatch, submittedLevels } from "@/lib/server/feedback";
+import { cachedOpenBatch, cachedSettings } from "@/lib/server/cache";
+import { checkName, submittedLevels } from "@/lib/server/feedback";
 import { fail, json, readJson, sameOrigin } from "@/lib/server/http";
-import { getSettings } from "@/lib/server/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +20,11 @@ export async function POST(req: Request) {
   } catch {
     return fail("Bad request.");
   }
-  const db = await getDb();
-  const batch = await findOpenBatch(db, body.batchId);
+  const batch = await cachedOpenBatch(body.batchId);
   if (!batch) return fail("This batch is not taking feedback right now. Please reload the page.", 409);
   const who = checkName(body.name);
   if ("error" in who) return fail(who.error);
-  const done = await submittedLevels(db, batch.id, who.key);
+  const done = await submittedLevels(await getDb(), batch.id, who.key);
 
   if (body.level === undefined) {
     const levels = batch.levels.map((id) => ({ id, short: getLevel(id).short, done: done.includes(id) }));
@@ -41,6 +40,6 @@ export async function POST(req: Request) {
   if (done.includes(body.level)) {
     return fail("Feedback under this name has already been submitted for this level. Thank you!", 409, { already: true });
   }
-  const settings = await getSettings(db);
+  const settings = await cachedSettings();
   return json({ batch: { id: batch.id, name: batch.name }, name: who.name, level: resolveLevel(body.level, settings), settings });
 }
