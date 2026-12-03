@@ -1,5 +1,46 @@
-import { publicRoute } from '@/lib/server/api';
-import { getPublicForm } from '@/lib/server/forms';
+import { getDb } from "@/lib/db";
+import { getLevel, resolveLevel } from "@/lib/form/levels";
+import { isLevelId } from "@/lib/form/types";
+import { checkName, findOpenBatch, submittedLevels } from "@/lib/server/feedback";
+import { fail, json, readJson, sameOrigin } from "@/lib/server/http";
+import { getSettings } from "@/lib/server/settings";
 
-export const dynamic = 'force-dynamic';
-export const GET = publicRoute(() => getPublicForm());
+export const dynamic = "force-dynamic";
+
+/**
+ * Step 2 of the student flow.
+ * Without `level`: checks the name and lists the batch's open levels (and which are already done).
+ * With `level`: sends that level's form.
+ */
+export async function POST(req: Request) {
+  if (!sameOrigin(req)) return fail("Bad origin.", 403);
+  let body: { batchId?: unknown; name?: unknown; level?: unknown };
+  try {
+    body = (await readJson(req, 2_000)) as typeof body;
+  } catch {
+    return fail("Bad request.");
+  }
+  const db = await getDb();
+  const batch = await findOpenBatch(db, body.batchId);
+  if (!batch) return fail("This batch is not taking feedback right now. Please reload the page.", 409);
+  const who = checkName(body.name);
+  if ("error" in who) return fail(who.error);
+  const done = await submittedLevels(db, batch.id, who.key);
+
+  if (body.level === undefined) {
+    const levels = batch.levels.map((id) => ({ id, short: getLevel(id).short, done: done.includes(id) }));
+    if (levels.every((l) => l.done)) {
+      return fail("You have already submitted feedback for every open level. Thank you!", 409, { already: true });
+    }
+    return json({ batch: { id: batch.id, name: batch.name }, name: who.name, levels });
+  }
+
+  if (!isLevelId(body.level) || !batch.levels.includes(body.level)) {
+    return fail("This level is no longer open for your batch. Please reload the page.", 409);
+  }
+  if (done.includes(body.level)) {
+    return fail("Feedback under this name has already been submitted for this level. Thank you!", 409, { already: true });
+  }
+  const settings = await getSettings(db);
+  return json({ batch: { id: batch.id, name: batch.name }, name: who.name, level: resolveLevel(body.level, settings), settings });
+}

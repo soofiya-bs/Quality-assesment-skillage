@@ -1,67 +1,89 @@
-export type PartType = 'single' | 'multi' | 'matrix' | 'grid' | 'text' | 'short' | 'list' | 'subjects' | 'date' | 'check';
+export const LEVEL_IDS = ["initial", "progress", "development", "final"] as const;
+export type LevelId = (typeof LEVEL_IDS)[number];
 
-/** A table row or column. `key` is permanent, so renaming the label keeps earlier answers together. */
-export interface Item { key: string; label: string }
-/** True when the choice question `key` is answered with `is`. */
-export interface Condition { key: string; is: string }
-
-/** One answer field. A question has one or more. Which properties apply depends on `type`. */
-export interface Part {
-  k: string;
-  type: PartType;
-  label?: string;
-  hint?: string;
-  suggest?: boolean; // suggest faculty names
-  script?: boolean; // handwriting style, for signatures
-  options?: string[];
-  other?: string; // label of an extra option with a text box
-  exclusive?: string; // option that cannot be combined with others
-  maxChoices?: number;
-  scaleStyle?: boolean;
-  rows?: Item[];
-  rowsFrom?: 'faculty';
-  cols?: Item[];
-  scale?: string[];
-  rowNa?: string; // label of the "not applicable" choice for a row
-  count?: number;
-  lines?: number;
-  maxLength?: number;
-  optionalWhen?: Condition;
+export function isLevelId(v: unknown): v is LevelId {
+  return typeof v === "string" && (LEVEL_IDS as readonly string[]).includes(v);
 }
 
-export interface Question {
+/** Rows that come from admin settings instead of being fixed in the form. */
+export type RowSource = "subjects" | "faculty";
+
+type Base = {
   id: string;
-  n?: string;
-  text: string;
+  /** Question number as printed in the paper form ("1", "2"...). Omitted when the paper has none. */
+  no?: string;
+  label: string;
   hint?: string;
-  off?: boolean; // hidden from students
-  optional?: boolean;
-  naOk?: boolean; // offers "Not applicable to me"
-  naWhen?: Condition; // skipped automatically
-  parts: Part[];
-}
+  required?: boolean;
+  /** Only shown (and only accepted) when another single-choice answer matches. */
+  showIf?: { q: string; equals?: string; notEquals?: string };
+};
 
-export interface Section { title: string; questions: Question[] }
-export interface Level { id: string; name: string; blurb: string; color: string; closed?: boolean; sections: Section[] }
-export interface Faculty { key: string; name: string; off?: boolean }
-export interface Batch { name: string; open: boolean }
-export interface Settings { title: string; intro: string; open: boolean; closedMessage: string }
+export type SingleQ = Base & {
+  type: "single";
+  options: string[];
+  /** Adds an "Other" option with a text box. */
+  other?: string;
+  /** Numeric value per option, for averages. null = not counted (e.g. "Not Attended"). */
+  scores?: (number | null)[];
+  /** "scale" draws the options as a horizontal Very Poor → Excellent line. */
+  display?: "list" | "scale";
+};
 
-/** Everything an admin edits. */
-export interface FormConfig { version: number; settings: Settings; faculty: Faculty[]; batches: Batch[]; levels: Level[] }
+export type MultiQ = Base & {
+  type: "multi";
+  options: string[];
+  other?: string;
+  max?: number;
+  /** Options that cannot be combined with any other ("No technical issues experienced."). */
+  exclusive?: string[];
+};
 
-/** What a student may see. */
-export interface PublicForm {
-  version: number;
-  settings: Settings;
-  levels: Level[];
-  faculty: string[];
-  restricted: boolean; // true: pick a batch from the list; false: type it
-  batches: string[];
-}
+/** Rows rated on one scale (default 1–5). Answer: { [row]: score } */
+export type GridQ = Base & {
+  type: "grid";
+  rowHeader: string;
+  rows: string[] | RowSource;
+  /** Column labels; score = index + 1. Default 1..5. */
+  columns?: string[];
+  /** Adds an extra "not applicable" column with this label. */
+  naLabel?: string;
+  /** A name the ratings are about (e.g. "Academic Counsellor Name"). */
+  nameField?: { label: string; source?: "faculty"; required?: boolean };
+};
 
-export type Answer = string | string[];
-export type Answers = Record<string, Answer | undefined>;
+/** Rows × columns, each cell scored 1–5. Answer: { [row]: { [col]: score } } */
+export type MatrixQ = Base & {
+  type: "matrix";
+  rowHeader: string;
+  rows: string[] | RowSource;
+  columns: string[];
+  /** Students may skip whole rows (faculty who did not teach them, activities not attended). */
+  skipLabel?: string;
+};
 
-export interface Column { key: string; label: string; rating?: boolean; date?: boolean }
-export interface BatchCount { key: string; name: string; total: number; byLevel: Record<string, number> }
+export type TextQ = Base & { type: "text"; lines?: number; maxLength?: number };
+
+/** A short numbered list of names. Answer: string[] */
+export type NamesQ = Base & { type: "names"; count: number; source?: "faculty"; itemLabel?: string };
+
+export type PledgeQ = Base & { type: "pledge"; text: string };
+
+export type Question = SingleQ | MultiQ | GridQ | MatrixQ | TextQ | NamesQ | PledgeQ;
+
+export type Section = { title: string; questions: Question[] };
+
+export type Level = { id: LevelId; title: string; short: string; sections: Section[] };
+
+export type FormSettings = { subjects: string[]; faculty: string[] };
+
+/** A question whose dynamic rows have been filled in from settings. */
+export type ResolvedQuestion =
+  | Exclude<Question, GridQ | MatrixQ>
+  | (Omit<GridQ, "rows"> & { rows: string[] })
+  | (Omit<MatrixQ, "rows"> & { rows: string[] });
+
+export type ResolvedSection = { title: string; questions: ResolvedQuestion[] };
+export type ResolvedLevel = Omit<Level, "sections"> & { sections: ResolvedSection[] };
+
+export type Answers = Record<string, unknown>;

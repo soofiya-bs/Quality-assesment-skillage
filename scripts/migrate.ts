@@ -1,10 +1,18 @@
-import { existsSync } from 'node:fs';
-import { sql } from 'drizzle-orm';
-import { migrate } from 'drizzle-orm/libsql/migrator';
+import { config } from "dotenv";
+import { migrateDb } from "../src/lib/db/migrate";
+import { closeDb } from "../src/lib/db";
 
-if (existsSync('.env')) process.loadEnvFile('.env');
-const { DATABASE_URL, db, isLocalDb } = await import('../src/lib/db/index.ts');
+config({ path: ".env.local" });
+config();
 
-if (isLocalDb) await db.run(sql`PRAGMA journal_mode = WAL`);
-await migrate(db, { migrationsFolder: './drizzle' });
-console.log(`Database ready (${isLocalDb ? DATABASE_URL.slice(5) : 'hosted'}).`);
+migrateDb({
+  adminEmail: process.env.ADMIN_EMAIL,
+  adminPassword: process.env.ADMIN_PASSWORD,
+  log: (m) => console.log(m),
+})
+  .then(closeDb)
+  .catch(async (err) => {
+    console.error(err);
+    await closeDb().catch(() => {});
+    process.exit(1);
+  });

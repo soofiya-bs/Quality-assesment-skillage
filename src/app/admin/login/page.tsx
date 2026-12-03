@@ -1,15 +1,26 @@
-import { redirect } from 'next/navigation';
-import { SignIn } from '@/components/admin/SignIn';
-import { currentAdmin, setupState } from '@/lib/server/auth';
+import { redirect } from "next/navigation";
+import { Logo } from "@/components/Logo";
+import { SignInForm } from "@/components/admin/SignInForm";
+import { getAdmin } from "@/lib/server/auth";
 
-export default async function Page() {
-  if (await currentAdmin()) redirect('/admin/responses');
-  const s = await setupState();
-  if (s.needed && !s.allowed) return (
-    <div className="admin"><div className="login"><div className="card">
-      <h1>Set up the first admin</h1>
-      <p className="soft">Start the app with <b>npm start</b> and open this page on that computer. On a hosted site, set SETUP_KEY first.</p>
-    </div></div></div>
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Sign in · Skillage Feedback" };
+
+export default async function LoginPage() {
+  if (await getAdmin()) redirect("/admin");
+  return (
+    <main className="login">
+      <section className="login-hero">
+        <Logo />
+        <p className="eyebrow login-eyebrow">Collect, read and analyse, all live</p>
+        <h1>Feedback Quality Record</h1>
+        <ul className="login-points">
+          <li>Collect</li>
+          <li>Review</li>
+          <li>Analyse</li>
+        </ul>
+      </section>
+      <SignInForm />
+    </main>
   );
-  return <SignIn mode={s.needed ? 'setup' : 'login'} keyRequired={s.keyRequired} />;
 }

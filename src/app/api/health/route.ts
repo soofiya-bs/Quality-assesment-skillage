@@ -1,7 +1,15 @@
-import { sql } from 'drizzle-orm';
-import { db } from '@/lib/db';
-import { publicRoute } from '@/lib/server/api';
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { json } from "@/lib/server/http";
 
-/** For the host's health check: the app runs and the database answers. */
-export const dynamic = 'force-dynamic';
-export const GET = publicRoute(async () => { await db.run(sql`SELECT 1`); return { ok: true }; });
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const db = await getDb();
+    await db.execute(sql`select 1`);
+    return json({ ok: true });
+  } catch {
+    return json({ ok: false }, 503);
+  }
+}

@@ -1,6 +1,23 @@
-import { publicRoute } from '@/lib/server/api';
-import { allowSubmission } from '@/lib/server/rate-limit';
-import { submitFeedback } from '@/lib/server/submit';
+import { getDb } from "@/lib/db";
+import { submitFeedback } from "@/lib/server/feedback";
+import { fail, json, readJson, sameOrigin, today } from "@/lib/server/http";
 
-export const POST = publicRoute(async ({ req, body }) => (allowSubmission(req) ? submitFeedback(await body())
-  : Response.json({ error: 'The server is very busy. Please try again in a few minutes.' }, { status: 429 })));
+export const dynamic = "force-dynamic";
+
+export async function POST(req: Request) {
+  if (!sameOrigin(req)) return fail("Bad origin.", 403);
+  let body: { batchId?: unknown; level?: unknown; name?: unknown; answers?: unknown };
+  try {
+    body = (await readJson(req, 300_000)) as typeof body;
+  } catch {
+    return fail("Your answers could not be read. Please try again.");
+  }
+  const db = await getDb();
+  const res = await submitFeedback(
+    db,
+    { batchId: body.batchId, level: body.level, name: body.name, answers: body.answers },
+    today(),
+  );
+  if (!res.ok) return fail(res.error, res.status, res.errors ? { errors: res.errors } : {});
+  return json({ ok: true }, 201);
+}

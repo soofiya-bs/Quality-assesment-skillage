@@ -1,45 +1,37 @@
 {
   "name": "skillage-feedback",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=20.9"
   },
   "scripts": {
-    "setup": "npm install && npm run build",
-    "dev": "npm run db:migrate && next dev -H 127.0.0.1",
-    "build": "next build",
-    "start": "node scripts/start.mjs",
-    "start:wifi": "node scripts/start.mjs wifi",
+    "dev": "npm run db:migrate && next dev",
+    "build": "npm run db:migrate && next build",
+    "start": "next start",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/app.test.ts",
-    "start:hosted": "node scripts/start.mjs hosted",
     "load-test": "node tests/load.mjs"
   },
   "dependencies": {
-    "@libsql/client": "^0.18.0",
+    "@electric-sql/pglite": "^0.6.1",
+    "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
-    "immer": "^11.2.10",
-    "next": "^16.4.6",
+    "next": "^16.5.0",
+    "postgres": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tsx": "^4.23.15",
-    "zod": "^4.6.7"
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "drizzle-kit": "^0.31.11",
     "typescript": "5.9"
-  },
-  "overrides": {
-    "exceljs": {
-      "uuid": "^11.1.1"
-    }
   }
 }

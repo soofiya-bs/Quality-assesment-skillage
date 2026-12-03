@@ -1,55 +1,80 @@
-import { index, integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { boolean, date, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
-/** Every saved version of the form. The highest version is the live one; older ones keep headings for removed questions. */
-export const formVersions = sqliteTable('form_versions', {
-  version: integer().primaryKey(),
-  config: text().notNull(), // JSON: settings, faculty, levels
-  savedAt: integer('saved_at', { mode: 'timestamp_ms' }).notNull(),
-  savedBy: text('saved_by'),
+export const admins = pgTable("admins", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** `key` is the normalised name, so "BA-01" and "ba 01" are one batch. `listed` batches appear in the student dropdown. */
-export const batches = sqliteTable('batches', {
-  key: text().primaryKey(),
-  name: text().notNull(),
-  listed: integer({ mode: 'boolean' }).notNull().default(false),
-  open: integer({ mode: 'boolean' }).notNull().default(true),
-  position: integer().notNull().default(0),
+export const sessions = pgTable("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  adminId: integer("admin_id")
+    .notNull()
+    .references(() => admins.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
-export const responses = sqliteTable('responses', {
-  id: text().primaryKey(), // made by the browser, so a retry cannot create a second response
-  batchKey: text('batch_key').notNull().references(() => batches.key),
-  levelId: text('level_id').notNull(),
-  levelName: text('level_name').notNull(),
-  formVersion: integer('form_version').notNull(),
-  feedbackDate: text('feedback_date').notNull(), // YYYY-MM-DD
-  submittedAt: integer('submitted_at', { mode: 'timestamp_ms' }).notNull(),
-}, (t) => [index('responses_batch').on(t.batchKey, t.submittedAt), index('responses_submitted').on(t.submittedAt)]);
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: serial("id").primaryKey(),
+    email: text("email").notNull(),
+    ok: boolean("ok").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("login_attempts_email_at").on(t.email, t.at)],
+);
 
-export const answers = sqliteTable('answers', {
-  responseId: text('response_id').notNull().references(() => responses.id, { onDelete: 'cascade' }),
-  columnKey: text('column_key').notNull(),
-  value: text().notNull(),
-  rating: real(), // the value as a number, when it is a 1–5 rating
-}, (t) => [primaryKey({ columns: [t.responseId, t.columnKey] })]);
-
-export const admins = sqliteTable('admins', {
-  id: text().primaryKey(),
-  email: text().notNull().unique(),
-  name: text().notNull(),
-  passwordHash: text('password_hash').notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+/** Key/value settings: subjects, faculty. */
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
 });
 
-export const sessions = sqliteTable('sessions', {
-  tokenHash: text('token_hash').primaryKey(),
-  adminId: text('admin_id').notNull().references(() => admins.id, { onDelete: 'cascade' }),
-  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+export const batches = pgTable("batches", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull().unique(),
+  /** e.g. "Digital Marketing". Filled in from the batch name, editable by the admin. */
+  department: text("department"),
+  /** Old single-level setting, kept only so existing data migrates. Not used any more. */
+  openLevel: text("open_level"),
+  /** Levels students of this batch can fill in now; empty = closed. */
+  openLevels: jsonb("open_levels").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const loginAttempts = sqliteTable('login_attempts', {
-  email: text().primaryKey(),
-  count: integer().notNull(),
-  until: integer({ mode: 'timestamp_ms' }).notNull(),
-});
+/**
+ * Who has submitted (for the completion list). Deliberately has no link to
+ * `responses`, and only a date, so answers cannot be traced back to a name.
+ */
+export const submissions = pgTable(
+  "submissions",
+  {
+    id: serial("id").primaryKey(),
+    batchId: integer("batch_id")
+      .notNull()
+      .references(() => batches.id, { onDelete: "restrict" }),
+    level: text("level").notNull(),
+    studentName: text("student_name").notNull(),
+    nameKey: text("name_key").notNull(),
+    submittedOn: date("submitted_on").notNull(),
+  },
+  (t) => [uniqueIndex("submissions_once").on(t.batchId, t.level, t.nameKey)],
+);
+
+/** The anonymous answers. */
+export const responses = pgTable(
+  "responses",
+  {
+    id: uuid("id").primaryKey(),
+    batchId: integer("batch_id")
+      .notNull()
+      .references(() => batches.id, { onDelete: "restrict" }),
+    level: text("level").notNull(),
+    answers: jsonb("answers").notNull(),
+    submittedOn: date("submitted_on").notNull(),
+  },
+  (t) => [index("responses_level_batch").on(t.level, t.batchId)],
+);

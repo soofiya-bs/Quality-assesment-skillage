@@ -1,3 +1,92 @@
-import { Responses } from '@/components/admin/Responses';
+import Link from "next/link";
+import { AnalysisView } from "@/components/admin/AnalysisView";
+import { BatchFilter } from "@/components/admin/BatchFilter";
+import { OverallView } from "@/components/admin/OverallView";
+import { Sheet } from "@/components/admin/Sheet";
+import { analyse, sheetColumns } from "@/lib/analysis";
+import { getDb } from "@/lib/db";
+import { LEVELS, resolveLevel } from "@/lib/form/levels";
+import { isLevelId, type LevelId } from "@/lib/form/types";
+import { analyseOverall } from "@/lib/overall";
+import { listAllResponses, listBatches, listResponses } from "@/lib/server/admin-data";
+import { getSettings } from "@/lib/server/settings";
 
-export default function Page() { return <Responses />; }
+type Props = { searchParams: Promise<{ level?: string; batch?: string }> };
+
+export default async function ResponsesPage({ searchParams }: Props) {
+  const sp = await searchParams;
+  const levelId: LevelId | "all" = sp.level === "all" ? "all" : isLevelId(sp.level) ? sp.level : "initial";
+  const batchId = Number(sp.batch) || undefined;
+  const db = await getDb();
+  const batches = await listBatches(db);
+
+  const qs = (l: string) => `/admin/responses?level=${l}${batchId && l !== "all" ? `&batch=${batchId}` : ""}`;
+  const exportUrl = `/api/admin/export?level=${levelId}${batchId && levelId !== "all" ? `&batch=${batchId}` : ""}`;
+
+  const tabs = (
+    <div className="tabs">
+      {LEVELS.map((l) => (
+        <Link key={l.id} href={qs(l.id)} className={l.id === levelId ? "active" : ""}>
+          {l.short}
+        </Link>
+      ))}
+      <Link href={qs("all")} className={levelId === "all" ? "active" : ""}>
+        All levels (overall)
+      </Link>
+    </div>
+  );
+  const head = (
+    <div className="page-head">
+      <div>
+        <h1>Responses & analysis</h1>
+        <p className="muted">
+          {levelId === "all"
+            ? "Overall picture across all four levels: for the whole academy, each department and each batch."
+            : "Anonymous answers, one row per student. The analysis at the end updates by itself."}
+        </p>
+      </div>
+      <a className="btn btn-primary" href={exportUrl}>
+        Download Excel
+      </a>
+    </div>
+  );
+
+  if (levelId === "all") {
+    const overall = analyseOverall(
+      await listAllResponses(db),
+      batches.map((b) => ({ name: b.name, department: b.department })),
+    );
+    return (
+      <>
+        {head}
+        <div className="toolbar">{tabs}</div>
+        <OverallView data={overall} />
+      </>
+    );
+  }
+
+  const [settings, rows] = await Promise.all([getSettings(db), listResponses(db, levelId, batchId)]);
+  const level = resolveLevel(levelId, settings);
+  const columns = sheetColumns(level, rows);
+  const analysis = analyse(level, rows);
+  const sheetHeaders = columns.map((c) => ({ key: c.key, header: c.header, section: c.section }));
+  const sheetRows = rows.map((r, i) => ({
+    id: r.id,
+    n: i + 1,
+    batch: r.batch,
+    date: r.submittedOn,
+    cells: columns.map((c) => c.get(r.answers)),
+  }));
+
+  return (
+    <>
+      {head}
+      <div className="toolbar">
+        {tabs}
+        <BatchFilter batches={batches.map((b) => ({ id: b.id, name: b.name }))} value={batchId} level={levelId} />
+      </div>
+      <Sheet headers={sheetHeaders} rows={sheetRows} />
+      <AnalysisView analysis={analysis} title={level.title} />
+    </>
+  );
+}
