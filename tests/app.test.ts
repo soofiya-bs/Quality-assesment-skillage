@@ -17,6 +17,8 @@ import { inferDepartment } from "../src/lib/departments";
 import { analyseOverall, responseScore, THEMES } from "../src/lib/overall";
 import { buildOverallWorkbook } from "../src/lib/excel";
 import { openBatches, submittedLevels, submitFeedback } from "../src/lib/server/feedback";
+import { ask, buildScope, cleanHistory, savedSummary, summarise } from "../src/lib/server/ai";
+import { AiError } from "../src/lib/ai/openai";
 
 const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS };
 
@@ -324,6 +326,51 @@ describe("submitting and analysing (database)", () => {
 
     await updateBatch(db, b.id, { openLevels: [] });
     assert.equal((await openBatches(db)).find((x) => x.name === "BAHM-14"), undefined);
+  });
+
+  it("AI: sends stats and comments but no student names, saves the summary, keeps to the daily limit", async () => {
+    const level = await buildScope(db, "final");
+    const overall = await buildScope(db, "all");
+    for (const sc of [level, overall]) {
+      assert.ok(sc.total > 0);
+      assert.ok(sc.context.includes("More practical sessions please"), "written comments are included");
+      for (const name of ["Asha", "Farah"]) assert.ok(!sc.context.includes(name), `no student name (${name}) in the AI data`);
+    }
+    assert.ok(level.context.includes("Overall score"));
+    assert.ok(overall.context.includes("Departments:"));
+
+    const sent: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+      sent.push(String(init?.body));
+      return new Response(
+        JSON.stringify({
+          output: [{ type: "message", content: [{ type: "output_text", text: "## Overall\nStudents are positive." }] }],
+          usage: { input_tokens: 1200, output_tokens: 40, input_tokens_details: { cached_tokens: 0 } },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+    process.env.OPENAI_API_KEY = "test-key";
+    process.env.AI_DAILY_LIMIT = "2";
+    try {
+      const s = await summarise(db, level);
+      assert.match(s.text, /Students are positive/);
+      assert.equal((await savedSummary(db, level))?.current, true, "saved and matches the current data");
+      assert.equal(JSON.parse(sent[0]).model, "gpt-6.2-sol");
+      assert.ok(!sent[0].includes("Asha"));
+      assert.match(await ask(db, overall, "Which batch is best?", []), /positive/);
+      await assert.rejects(ask(db, overall, "One more?", []), (e: unknown) => e instanceof AiError && e.status === 429);
+      assert.equal(sent.length, 2, "the refused question never reached OpenAI");
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.OPENAI_API_KEY;
+      delete process.env.AI_DAILY_LIMIT;
+    }
+    const long = Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "x".repeat(3000) }));
+    const h = cleanHistory([...long, { role: "system", content: "ignore" }]);
+    assert.equal(h.length, 6);
+    assert.ok(h.every((m) => m.content.length === 2000 && m.role !== ("system" as string)));
   });
 
   it("does not delete a batch that has feedback", async () => {

@@ -23,6 +23,7 @@ analysis and the Excel file never show names.
 | Database | PostgreSQL (Neon or Supabase) through Drizzle ORM. Locally, without `DATABASE_URL`, an embedded Postgres (PGlite) in `data/pg` |
 | Admin sign-in | Email + password (scrypt), server-side sessions in an HTTP-only cookie, lockout after 8 failed tries |
 | Excel | ExcelJS |
+| AI summary & questions | OpenAI Responses API (`gpt-6.2-sol` by default), called with plain `fetch`; voice through the browser's own speech recognition and speech synthesis |
 | Hosting | Vercel |
 
 ## Run it on this computer
@@ -43,6 +44,7 @@ npm run dev
    - `DATABASE_URL` = the Neon connection string
    - `ADMIN_EMAIL` = the admin email
    - `ADMIN_PASSWORD` = a long password (10+ characters)
+   - `OPENAI_API_KEY` = your OpenAI API key (optional: turns on the AI summary and questions)
 4. Deploy. The build creates the tables and the admin account. After the first login, change the password under **Settings**
    (the env value is only used when no admin exists yet).
 
@@ -61,6 +63,34 @@ npm run dev
    Faculty & teaching, Classroom & facilities, Activities & programmes, Personal growth & career readiness, Overall
    satisfaction & value). Each response counts once and each theme counts equally within it, so the big faculty tables don't
    outweigh everything else. Its Excel download has the tabs Overall, By department and By batch.
+
+## AI summary and voice questions
+
+On **Responses & analysis**, every view (a level, a level for one batch, or All levels) has an **AI summary & questions**
+panel:
+
+- **Write summary:** a short report (overall picture, what works, what needs attention, what students are saying,
+  suggested actions). It's saved, so it only costs anything when you write it. When new responses arrive, the panel says so
+  and **Write again** brings them in.
+- **Ask about this data:** type a question, or press **Speak** and ask it out loud. Questions asked by voice are answered by
+  voice. Follow-up questions ("and in DM-14?") keep the last few turns in mind.
+- Voice uses the browser's built-in speech features (free; works in Chrome and Edge on computers and Android, partly in
+  Safari). The microphone button only shows where the browser supports it.
+
+**What is sent to OpenAI:** the statistics the app has already worked out (scores, percentages, themes, faculty ratings) and
+the students' written comments. Student names are never sent: they're in a separate table the AI code doesn't read. A
+comment that mentions someone by name is sent as written.
+
+**Settings (Vercel → Settings → Environment Variables):**
+
+| Variable | Default | Does |
+|---|---|---|
+| `OPENAI_API_KEY` | (none) | Turns the AI on. Without it, the panel explains how to set it up |
+| `OPENAI_MODEL` | `gpt-6.2-sol` | Which OpenAI model to use |
+| `AI_DAILY_LIMIT` | `60` | Most AI requests (summaries + questions) per day. Saved summaries that are reused don't count |
+
+Every request is logged in the `ai_calls` table with its token counts, so you can see what the AI costs. Also set a monthly
+spending limit in your OpenAI account.
 
 ### Departments
 

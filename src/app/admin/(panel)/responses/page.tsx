@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/server/auth";
 import Link from "next/link";
+import { AiPanel } from "@/components/admin/AiPanel";
 import { AnalysisView } from "@/components/admin/AnalysisView";
 import { BatchFilter } from "@/components/admin/BatchFilter";
 import { OverallView } from "@/components/admin/OverallView";
@@ -11,6 +12,8 @@ import { isLevelId, type LevelId } from "@/lib/form/types";
 import { analyseOverall } from "@/lib/overall";
 import { listAllResponses, listBatches, listResponses } from "@/lib/server/admin-data";
 import { getSettings } from "@/lib/server/settings";
+import { aiConfigured } from "@/lib/ai/openai";
+import { buildScope, savedSummary } from "@/lib/server/ai";
 
 type Props = { searchParams: Promise<{ level?: string; batch?: string }> };
 
@@ -23,6 +26,7 @@ export default async function ResponsesPage({ searchParams }: Props) {
   const batchId = Number(sp.batch) || undefined;
   const db = await getDb();
   const batches = await listBatches(db);
+  const ai = await aiProps(db, levelId, batchId);
 
   const qs = (l: string) => `/admin/responses?level=${l}${batchId && l !== "all" ? `&batch=${batchId}` : ""}`;
   const exportUrl = `/api/admin/export?level=${levelId}${batchId && levelId !== "all" ? `&batch=${batchId}` : ""}`;
@@ -64,6 +68,7 @@ export default async function ResponsesPage({ searchParams }: Props) {
       <>
         {head}
         <div className="toolbar">{tabs}</div>
+        <AiPanel {...ai} />
         <OverallView data={overall} />
       </>
     );
@@ -90,7 +95,22 @@ export default async function ResponsesPage({ searchParams }: Props) {
         <BatchFilter batches={batches.map((b) => ({ id: b.id, name: b.name }))} value={batchId} level={levelId} />
       </div>
       <Sheet headers={sheetHeaders} rows={sheetRows} />
+      <AiPanel {...ai} />
       <AnalysisView analysis={analysis} title={level.title} />
     </>
   );
+}
+
+/** The AI panel's starting state: whether a key is set, and the saved summary for this view. */
+async function aiProps(db: Awaited<ReturnType<typeof getDb>>, level: LevelId | "all", batchId?: number) {
+  const enabled = aiConfigured();
+  const scope = await buildScope(db, level, batchId);
+  return {
+    level,
+    batch: level === "all" ? undefined : batchId,
+    label: scope.label,
+    enabled,
+    total: scope.total,
+    saved: enabled ? await savedSummary(db, scope) : null,
+  };
 }

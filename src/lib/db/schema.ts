@@ -78,3 +78,28 @@ export const responses = pgTable(
   },
   (t) => [index("responses_level_batch").on(t.level, t.batchId)],
 );
+
+/** AI summaries, one per view (level + batch). Kept until the data behind it changes. */
+export const aiSummaries = pgTable("ai_summaries", {
+  scope: text("scope").primaryKey(),
+  dataHash: text("data_hash").notNull(),
+  model: text("model").notNull(),
+  text: text("text").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One row per OpenAI call: for the daily limit and to see what the AI costs. */
+export const aiCalls = pgTable(
+  "ai_calls",
+  {
+    id: serial("id").primaryKey(),
+    kind: text("kind").notNull(),
+    day: date("day").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    cachedTokens: integer("cached_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_calls_day").on(t.day)],
+);
