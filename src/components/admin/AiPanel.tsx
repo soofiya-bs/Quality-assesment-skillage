@@ -4,7 +4,8 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 
 type Saved = { text: string; createdAt: string; current: boolean };
-type Turn = { role: "user" | "assistant"; content: string };
+type Turn = { role: "user" | "assistant"; content: string; source?: Source };
+type Source = "ai" | "rules";
 
 type Props = {
   level: string;
@@ -13,6 +14,8 @@ type Props = {
   enabled: boolean;
   total: number;
   saved: Saved | null;
+  /** Demo page: sample data, never saved. */
+  demo?: boolean;
 };
 
 // ---- Very small renderer for the AI's "## heading / - bullet / **bold**" text (no HTML injection). ----
@@ -82,6 +85,17 @@ function speak(text: string, onEnd?: () => void) {
   synth.speak(u);
 }
 
+function SourceNote({ source }: { source?: Source }) {
+  if (!source) return null;
+  return (
+    <p className="ai-source">
+      {source === "ai"
+        ? "Written by the AI from the sample data."
+        : "Demo answer: worked out from the statistics, without AI. With your OpenAI key, the AI writes it instead."}
+    </p>
+  );
+}
+
 const when = (iso: string) =>
   new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(iso));
 
@@ -90,8 +104,9 @@ const EXAMPLES: Record<string, string[]> = {
   level: ["What are students most unhappy about?", "Which faculty are rated highest?", "Summarise the written comments in three points."],
 };
 
-export function AiPanel({ level, batch, label, enabled, total, saved }: Props) {
+export function AiPanel({ level, batch, label, enabled, total, saved, demo = false }: Props) {
   const [summary, setSummary] = useState<Saved | null>(saved);
+  const [summarySource, setSummarySource] = useState<Source | undefined>();
   const [busy, setBusy] = useState<"summary" | "ask" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -106,6 +121,7 @@ export function AiPanel({ level, batch, label, enabled, total, saved }: Props) {
   // A new view (level or batch) starts fresh.
   useEffect(() => {
     setSummary(saved);
+    setSummarySource(undefined);
     setTurns([]);
     setError(null);
   }, [level, batch, saved]);
@@ -127,10 +143,12 @@ export function AiPanel({ level, batch, label, enabled, total, saved }: Props) {
   async function makeSummary(refresh: boolean) {
     setBusy("summary");
     setError(null);
-    const r = await api("POST", "/api/admin/ai/summary", { level, batch, refresh });
+    const r = await api("POST", "/api/admin/ai/summary", { level, batch, refresh, demo });
     setBusy(null);
     if (!r.ok) return setError(r.error ?? "Could not write the summary.");
-    setSummary((r.data as { summary: Saved }).summary);
+    const d = r.data as { summary: Saved; source?: Source };
+    setSummary(d.summary);
+    setSummarySource(d.source);
   }
 
   async function send(q: string, spoken: boolean) {
@@ -139,17 +157,17 @@ export function AiPanel({ level, batch, label, enabled, total, saved }: Props) {
     setBusy("ask");
     setError(null);
     setQuestion("");
-    const history = turns.slice(-6);
+    const history = turns.slice(-6).map(({ role, content }) => ({ role, content }));
     setTurns((t) => [...t, { role: "user", content: text }]);
-    const r = await api("POST", "/api/admin/ai/ask", { level, batch, question: text, history });
+    const r = await api("POST", "/api/admin/ai/ask", { level, batch, question: text, history, demo });
     setBusy(null);
     if (!r.ok) {
       setTurns((t) => t.slice(0, -1));
       setQuestion(text);
       return setError(r.error ?? "Could not answer.");
     }
-    const answer = (r.data as { answer: string }).answer;
-    setTurns((t) => [...t, { role: "assistant", content: answer }]);
+    const { answer, source } = r.data as { answer: string; source?: Source };
+    setTurns((t) => [...t, { role: "assistant", content: answer, source }]);
     // Questions asked by voice are answered by voice; typed ones only if the box is ticked.
     if (spoken || readAloud) {
       setSpeaking(true);
@@ -207,7 +225,7 @@ export function AiPanel({ level, batch, label, enabled, total, saved }: Props) {
         </div>
         <p className="muted">
           The AI isn't set up yet. Add <code>OPENAI_API_KEY</code> in Vercel → Project → Settings → Environment Variables, then
-          redeploy.
+          redeploy. Meanwhile, <a href="/admin/ai-demo">try the AI demo with sample data</a>.
         </p>
       </section>
     );
@@ -219,9 +237,11 @@ export function AiPanel({ level, batch, label, enabled, total, saved }: Props) {
     <section className="card pad ai-panel">
       <div className="ai-head">
         <div>
-          <h2>AI summary & questions</h2>
+          <h2>
+            AI summary & questions {demo && <span className="ai-badge">Demo · sample data</span>}
+          </h2>
           <p className="muted">
-            {label} · from the statistics above and the students’ written comments. Student names are never sent to the AI.
+            {label} · from the statistics {demo ? "below" : "above"} and the students’ written comments. Student names are never sent to the AI.
           </p>
         </div>
       </div>
@@ -255,6 +275,7 @@ export function AiPanel({ level, batch, label, enabled, total, saved }: Props) {
           <p className="muted">There are no responses in this view yet.</p>
         ) : summary ? (
           <>
+            {demo && <SourceNote source={summarySource} />}
             <p className="muted small">
               Written {when(summary.createdAt)}
               {!summary.current && " · new responses have arrived since. Click “Write again” to include them."}
@@ -273,6 +294,7 @@ export function AiPanel({ level, batch, label, enabled, total, saved }: Props) {
             {turns.map((t, i) => (
               <div key={i} className={`ai-msg ai-${t.role}`}>
                 {t.role === "assistant" ? <AiText text={t.content} /> : <p>{t.content}</p>}
+                {t.role === "assistant" && demo && <SourceNote source={t.source} />}
               </div>
             ))}
             {busy === "ask" && <div className="ai-msg ai-assistant muted">Thinking…</div>}

@@ -77,6 +77,11 @@ panel:
 - Voice uses the browser's built-in speech features (free; works in Chrome and Edge on computers and Android, partly in
   Safari). The microphone button only shows where the browser supports it.
 
+**AI demo** (admin menu → **AI demo**): the same panel on made-up sample feedback (three sample batches, about 36
+responses per level), built fresh on each visit and never saved, so real responses are never touched. Without an OpenAI
+key, its summary and answers are worked out from the statistics and marked as demo answers. With a key, the real AI
+answers there too, so you can try it right after buying credits.
+
 **What is sent to OpenAI:** the statistics the app has already worked out (scores, percentages, themes, faculty ratings) and
 the students' written comments. Student names are never sent: they're in a separate table the AI code doesn't read. A
 comment that mentions someone by name is sent as written.

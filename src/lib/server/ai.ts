@@ -4,7 +4,8 @@ import { count, eq } from "drizzle-orm";
 import type { DB } from "../db";
 import { aiCalls, aiSummaries } from "../db/schema";
 import { levelContext, overallContext } from "../ai/context";
-import { aiModel, AiError, generate, type Message, type Usage } from "../ai/openai";
+import { aiConfigured, aiModel, AiError, generate, type Message, type Usage } from "../ai/openai";
+import { demoAnswer, demoStats, demoSummary, sampleBatches, sampleRows } from "../ai/demo";
 import { LEVELS, resolveLevel } from "../form/levels";
 import { LEVEL_IDS, type LevelId } from "../form/types";
 import { analyseOverall } from "../overall";
@@ -146,3 +147,41 @@ export async function usageToday(db: DB) {
   return { used, limit: dailyLimit() };
 }
 
+
+// ---------- Demo: sample data, never saved ----------
+
+export type DemoReply = { text: string; source: "ai" | "rules" };
+
+export async function buildDemo(db: DB, level: LevelId | "all") {
+  const settings = await getSettings(db);
+  const rows = sampleRows(settings);
+  const mine = level === "all" ? rows : rows.filter((r) => r.level === level);
+  const label = `Sample data · ${level === "all" ? "All levels (overall)" : LEVELS.find((l) => l.id === level)!.short}`;
+  const context =
+    level === "all"
+      ? overallContext(
+          analyseOverall(rows, sampleBatches()),
+          LEVEL_IDS.map((l) => ({ level: resolveLevel(l, settings), rows: rows.filter((r) => r.level === l) })),
+        )
+      : levelContext(resolveLevel(level, settings), mine, label);
+  const note = "\n\n(This is made-up sample data for a demo of the AI feature, not real student feedback.)";
+  const scope: Scope = { key: `demo:${level}`, label, context: context + note, total: mine.length, hash: "" };
+  return { scope, stats: demoStats(level, settings, rows), settings, rows };
+}
+
+/** With an OpenAI key: the real model on sample data (counts towards the daily limit). Without: worked out from the stats. */
+export async function demoSummarise(db: DB, demo: Awaited<ReturnType<typeof buildDemo>>): Promise<DemoReply> {
+  if (!aiConfigured()) return { text: demoSummary(demo.stats), source: "rules" };
+  await checkLimit(db);
+  const r = await generate({ instructions: SUMMARY_RULES, input: [dataMessage(demo.scope), { role: "user", content: "Write the summary." }], maxOutputTokens: 4000 });
+  await record(db, "summary", r.model, r.usage);
+  return { text: r.text, source: "ai" };
+}
+
+export async function demoAsk(db: DB, demo: Awaited<ReturnType<typeof buildDemo>>, question: string, history: Message[]): Promise<DemoReply> {
+  if (!aiConfigured()) return { text: demoAnswer(demo.stats, question), source: "rules" };
+  await checkLimit(db);
+  const r = await generate({ instructions: ASK_RULES, input: [dataMessage(demo.scope), ...history, { role: "user", content: question }], maxOutputTokens: 1500 });
+  await record(db, "ask", r.model, r.usage);
+  return { text: r.text, source: "ai" };
+}

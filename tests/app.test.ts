@@ -19,6 +19,7 @@ import { buildOverallWorkbook } from "../src/lib/excel";
 import { openBatches, submittedLevels, submitFeedback } from "../src/lib/server/feedback";
 import { ask, buildScope, cleanHistory, savedSummary, summarise } from "../src/lib/server/ai";
 import { AiError } from "../src/lib/ai/openai";
+import { demoAnswer, demoStats, demoSummary, sampleRows } from "../src/lib/ai/demo";
 
 const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS };
 
@@ -188,6 +189,32 @@ describe("validation", () => {
     a.i_lifelab = "Maybe";
     const { errors } = validateAnswers(level, a, settings);
     assert.ok(errors.i_counsellor && errors.i_lifelab);
+  });
+});
+
+describe("AI demo (sample data)", () => {
+  const rows = sampleRows(settings);
+
+  it("makes sample responses for every level that pass the real form checks", () => {
+    for (const id of ["initial", "progress", "development", "final"] as LevelId[]) {
+      const mine = rows.filter((r) => r.level === id);
+      assert.ok(mine.length >= 30, `${id} has sample responses`);
+      const lvl = resolveLevel(id, settings);
+      for (const r of mine) assert.deepEqual(validateAnswers(lvl, r.answers, settings).errors, {}, `${r.id} is a valid response`);
+    }
+    assert.deepEqual(sampleRows(settings).map((r) => r.answers), rows.map((r) => r.answers), "the same on every load");
+  });
+
+  it("writes a summary and answers common questions without AI", () => {
+    const lvl = demoStats("progress", settings, rows);
+    const sum = demoSummary(lvl);
+    for (const h of ["## Overall", "## What is working well", "## What needs attention", "## Suggested actions"]) assert.ok(sum.includes(h), h);
+    assert.match(demoAnswer(lvl, "What are students most unhappy about?"), /least happy/);
+    assert.match(demoAnswer(lvl, "Which faculty are rated highest?"), /highest-rated faculty/);
+    const all = demoStats("all", settings, rows);
+    assert.match(demoSummary(all), /Across all four levels/);
+    assert.match(demoAnswer(all, "Which batch needs the most attention?"), /Sample DM-A needs the most attention/);
+    assert.match(demoAnswer(all, "What is the weather?"), /common questions/);
   });
 });
 
