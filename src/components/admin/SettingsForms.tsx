@@ -4,16 +4,97 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "./api";
 
-export function ListEditor({ field, title, help, initial }: { field: string; title: string; help: string; initial: string[] }) {
+/** Add, rename, remove and reorder entries, then save the whole list at once. */
+function ItemsEditor({
+  items,
+  setItems,
+  noun,
+}: {
+  items: string[];
+  setItems: (next: string[]) => void;
+  noun: string;
+}) {
+  const [adding, setAdding] = useState("");
+  const move = (i: number, d: number) => {
+    const next = [...items];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    setItems(next);
+  };
+  const add = () => {
+    const v = adding.replace(/\s+/g, " ").trim();
+    if (!v) return;
+    if (items.some((x) => x.toLowerCase() === v.toLowerCase())) return;
+    setItems([...items, v]);
+    setAdding("");
+  };
+  return (
+    <div className="list-edit">
+      <ol>
+        {items.map((it, i) => (
+          <li key={i}>
+            <span className="list-no">{i + 1}</span>
+            <input
+              type="text"
+              value={it}
+              maxLength={80}
+              aria-label={`${noun} ${i + 1}`}
+              onChange={(e) => setItems(items.map((x, j) => (j === i ? e.target.value : x)))}
+            />
+            <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up" title="Move up">
+              ↑
+            </button>
+            <button type="button" className="icon-btn" onClick={() => move(i, 1)} disabled={i === items.length - 1} aria-label="Move down" title="Move down">
+              ↓
+            </button>
+            <button
+              type="button"
+              className="icon-btn danger"
+              onClick={() => setItems(items.filter((_, j) => j !== i))}
+              disabled={items.length <= 1}
+              aria-label={`Remove ${it}`}
+              title="Remove"
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="list-add">
+        <input
+          type="text"
+          value={adding}
+          maxLength={80}
+          placeholder={`Add ${noun.toLowerCase()}…`}
+          aria-label={`New ${noun.toLowerCase()}`}
+          onChange={(e) => setAdding(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        <button type="button" className="btn btn-ghost btn-sm" onClick={add} disabled={!adding.trim()}>
+          Add
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x.trim() === b[i]);
+
+/** A default list in Settings (used by every batch that has no list of its own). */
+export function ListEditor({ field, title, help, initial, noun = "Entry" }: { field: string; title: string; help: string; initial: string[]; noun?: string }) {
   const router = useRouter();
-  const [text, setText] = useState(initial.join("\n"));
+  const [items, setItems] = useState(initial);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const dirty = text.trim() !== initial.join("\n");
+  const dirty = !same(items, initial);
 
   async function save() {
     setBusy(true);
-    const res = await api("PUT", "/api/admin/settings", { [field]: text.split("\n") });
+    const res = await api("PUT", "/api/admin/settings", { [field]: items });
     setBusy(false);
     setMsg(res.ok ? { ok: true, text: "Saved." } : { ok: false, text: res.error ?? "Could not save." });
     if (res.ok) router.refresh();
@@ -23,11 +104,108 @@ export function ListEditor({ field, title, help, initial }: { field: string; tit
     <div className="card pad">
       <h3>{title}</h3>
       <p className="muted small">{help}</p>
-      <textarea rows={Math.max(6, Math.min(16, initial.length + 1))} value={text} onChange={(e) => { setText(e.target.value); setMsg(null); }} />
+      <ItemsEditor items={items} setItems={(n) => (setItems(n), setMsg(null))} noun={noun} />
       <div className="row-actions">
         <button className="btn btn-primary btn-sm" onClick={save} disabled={busy || !dirty}>
           Save
         </button>
+        {dirty && (
+          <button className="btn btn-ghost btn-sm" onClick={() => setItems(initial)} disabled={busy}>
+            Undo changes
+          </button>
+        )}
+        {msg && <span className={msg.ok ? "ok-text" : "err-text"}>{msg.text}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** One batch's own version of a list, or "uses the default". */
+export function BatchListEditor({
+  batchId,
+  field,
+  title,
+  help,
+  noun,
+  defaults,
+  own,
+}: {
+  batchId: number;
+  field: string;
+  title: string;
+  help: string;
+  noun: string;
+  defaults: string[];
+  own: string[] | null;
+}) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(own !== null);
+  const [items, setItems] = useState(own ?? defaults);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const base = own ?? defaults;
+  const dirty = own === null ? editing : !same(items, own);
+
+  async function send(value: string[] | null) {
+    setBusy(true);
+    const res = await api("PATCH", `/api/admin/batches/${batchId}`, { lists: { [field]: value } });
+    setBusy(false);
+    setMsg(res.ok ? { ok: true, text: value ? "Saved for this batch." : "This batch uses the default list again." } : { ok: false, text: res.error ?? "Could not save." });
+    if (res.ok) router.refresh();
+    return res.ok;
+  }
+
+  return (
+    <div className="card pad">
+      <div className="list-head">
+        <h3>{title}</h3>
+        <span className={`pill ${own ? "pill-own" : ""}`}>{own ? "This batch’s own list" : "Default list"}</span>
+      </div>
+      <p className="muted small">{help}</p>
+      {editing ? (
+        <ItemsEditor items={items} setItems={(n) => (setItems(n), setMsg(null))} noun={noun} />
+      ) : (
+        <ol className="list-plain">
+          {defaults.map((d) => (
+            <li key={d}>{d}</li>
+          ))}
+        </ol>
+      )}
+      <div className="row-actions">
+        {editing ? (
+          <>
+            <button className="btn btn-primary btn-sm" onClick={() => send(items)} disabled={busy || !dirty}>
+              Save for this batch
+            </button>
+            {own === null ? (
+              <button className="btn btn-ghost btn-sm" onClick={() => (setEditing(false), setItems(defaults))} disabled={busy}>
+                Cancel
+              </button>
+            ) : (
+              <>
+                {dirty && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => setItems(base)} disabled={busy}>
+                    Undo changes
+                  </button>
+                )}
+                <button
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (!confirm("Use the default list for this batch again? This batch’s own list will be removed.")) return;
+                    if (await send(null)) (setEditing(false), setItems(defaults));
+                  }}
+                >
+                  Use default list
+                </button>
+              </>
+            )}
+          </>
+        ) : (
+          <button className="btn btn-ghost btn-sm" onClick={() => (setEditing(true), setMsg(null))}>
+            Change for this batch
+          </button>
+        )}
         {msg && <span className={msg.ok ? "ok-text" : "err-text"}>{msg.text}</span>}
       </div>
     </div>

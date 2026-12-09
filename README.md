@@ -50,7 +50,14 @@ npm run dev
 
 ## Using it
 
-1. **Settings:** check the faculty list (13 names from the paper) and set the 5 subject names for the Progress level.
+1. **Settings:** check the default lists: subjects and activities for the Progress level, activities & programmes for
+   the Final level, and faculty (13 names from the paper). Add, rename, remove and reorder entries (↑ ↓), then **Save**.
+   The order is the order students see.
+   - **One batch different?** Batches → click the batch name (or **Lists**) → **Subjects & activities** → **Change for
+     this batch**. That batch then uses its own list; **Use default list** switches it back. Batches with their own
+     lists are marked "own lists".
+   - Renaming or removing an entry never deletes answers already given: they still show in the sheet and analysis.
+     The "All batches" views list every entry any batch uses.
 2. **Batches:** add each batch and click the levels to open (one, several, or **Open all**). **Open all levels for every
    batch** does it for every batch at once. Share the site link with the students. When more than one level is open, a
    student picks the level after entering their name, sees which levels they've already submitted, and can go straight on

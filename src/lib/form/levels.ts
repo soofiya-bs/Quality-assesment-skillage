@@ -3,7 +3,8 @@
  * paper's order and wording. Every question is required (see `mandatory` below); a
  * question that only applies after a certain answer (showIf) is required only when shown.
  */
-import type { FormSettings, Level, LevelId, Question, ResolvedLevel, ResolvedQuestion } from "./types";
+import type { BatchLists, FormSettings, Level, LevelId, Question, ResolvedLevel, ResolvedQuestion } from "./types";
+import { BATCH_LIST_KEYS } from "./types";
 
 export const DEFAULT_FACULTY = [
   "Sajeer Sir",
@@ -22,6 +23,20 @@ export const DEFAULT_FACULTY = [
 ];
 
 export const DEFAULT_SUBJECTS = ["Subject 1", "Subject 2", "Subject 3", "Subject 4", "Subject 5"];
+
+/** Progress Level activities (attended, skills table, most helpful). The admin can add, rename and reorder them. */
+export const DEFAULT_ACTIVITIES = ["Activity Hours", "Circle Time", "Insight Hours", "Guest Talk", "Student Teacher", "Group Activities"];
+
+/** Final Level activities & programmes table. */
+export const DEFAULT_FINAL_ACTIVITIES = [
+  "Activity Hours",
+  "Expert Talk",
+  "Business Presentation",
+  "Mock Interview",
+  "Book Talk Event",
+  "Internship",
+  "Cultural Program",
+];
 
 const S1_5 = [1, 2, 3, 4, 5];
 const POOR_TO_EXCELLENT = ["Very Poor", "Poor", "Neutral", "Good", "Excellent"];
@@ -296,7 +311,8 @@ const PAPER_LEVELS: Level[] = [
             type: "multi",
             label: "Which of the following activities or programmes have you attended during the past months?",
             hint: "Select all that apply.",
-            options: ["Circle Time", "Insight Hours", "Student Teacher", "Guest Talk / S- Talk", "Group Activities"],
+            options: DEFAULT_ACTIVITIES,
+            optionsFrom: "activities",
             other: "Other programmes (please specify)",
             required: true,
           },
@@ -308,7 +324,7 @@ const PAPER_LEVELS: Level[] = [
               "To what extent have the activities and programmes you attended contributed to improving the following skills?",
             hint: "Rate each out of 5.",
             rowHeader: "Activity",
-            rows: ["Activity Hours", "Insight Hours", "Guest Talk", "Student Teacher", "Group Activities"],
+            rows: "activities",
             columns: ["Communication", "Presentation", "Confidence", "Teamwork", "Leadership"],
             skipLabel: "Did not attend",
             required: true,
@@ -319,7 +335,8 @@ const PAPER_LEVELS: Level[] = [
             type: "single",
             label:
               "Among the activities you have attended, which one has contributed the most to your personal and professional skill development? Select the activity and explain what improvements you have noticed in yourself.",
-            options: ["Activity Hours", "Insight Hours", "Guest Talk", "Student Teacher", "Group Activities"],
+            options: DEFAULT_ACTIVITIES,
+            optionsFrom: "activities",
             required: true,
           },
           { id: "p_most_reason", type: "text", label: "Reason / Improvements noticed" },
@@ -722,15 +739,7 @@ const PAPER_LEVELS: Level[] = [
             type: "grid",
             label: "How would you evaluate the following activities and programmes conducted during your course journey?",
             rowHeader: "Activities / Programmes",
-            rows: [
-              "Activity Hours",
-              "Expert Talk",
-              "Business Presentation",
-              "Mock Interview",
-              "Book Talk Event",
-              "Internship",
-              "Cultural Program",
-            ],
+            rows: "finalActivities",
             naLabel: "Not attended",
             required: true,
           },
@@ -896,9 +905,32 @@ export function getLevel(id: LevelId): Level {
 
 export function resolveQuestion(q: Question, settings: FormSettings): ResolvedQuestion {
   if ((q.type === "grid" || q.type === "matrix") && typeof q.rows === "string") {
-    return { ...q, rows: q.rows === "faculty" ? settings.faculty : settings.subjects } as ResolvedQuestion;
+    return { ...q, rows: settings[q.rows], rowsFrom: q.rows } as ResolvedQuestion;
+  }
+  if ((q.type === "single" || q.type === "multi") && q.optionsFrom) {
+    return { ...q, options: settings[q.optionsFrom] } as ResolvedQuestion;
   }
   return q as ResolvedQuestion;
+}
+
+/** The lists one batch's students see: its own lists where set, the defaults otherwise. */
+export function settingsForBatch(defaults: FormSettings, lists: BatchLists | null | undefined): FormSettings {
+  const out = { ...defaults };
+  for (const k of BATCH_LIST_KEYS) if (lists?.[k]?.length) out[k] = lists[k]!;
+  return out;
+}
+
+/**
+ * For views over several batches: every entry any of them uses, defaults first, then each
+ * batch's extra entries, so no batch's answers are left out of the sheet or the analysis.
+ */
+export function mergeSettings(defaults: FormSettings, lists: (BatchLists | null | undefined)[]): FormSettings {
+  const out = { ...defaults };
+  for (const k of BATCH_LIST_KEYS) {
+    const seen = new Set<string>();
+    out[k] = [defaults[k], ...lists.map((l) => l?.[k] ?? [])].flat().filter((x) => !seen.has(x) && seen.add(x));
+  }
+  return out;
 }
 
 export function resolveLevel(id: LevelId, settings: FormSettings): ResolvedLevel {

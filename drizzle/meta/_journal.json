@@ -29,6 +29,13 @@
       "when": 1796359782619,
       "tag": "0003_ai",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796798754381,
+      "tag": "0004_batch_lists",
+      "breakpoints": true
     }
   ]
 }

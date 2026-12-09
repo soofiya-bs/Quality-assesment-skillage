@@ -11,7 +11,7 @@ import { LEVEL_IDS, type LevelId } from "../form/types";
 import { analyseOverall } from "../overall";
 import { listAllResponses, listBatches, listResponses } from "./admin-data";
 import { today } from "./http";
-import { getSettings } from "./settings";
+import { getSettings, viewSettings } from "./settings";
 
 /** Bump when the instructions change, so saved summaries are written again. */
 const PROMPT_VERSION = "1";
@@ -24,7 +24,7 @@ export function dailyLimit(): number {
 export type Scope = { key: string; label: string; context: string; total: number; hash: string };
 
 export async function buildScope(db: DB, level: LevelId | "all", batchId?: number): Promise<Scope> {
-  const settings = await getSettings(db);
+  const settings = await viewSettings(db, level === "all" ? undefined : batchId);
   let label: string;
   let context: string;
   let total: number;

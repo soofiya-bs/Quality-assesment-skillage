@@ -16,18 +16,39 @@ export default async function SettingsPage() {
           <p className="muted">Changes reach students straight away. Answers already collected are never changed.</p>
         </div>
       </div>
+      <h2 className="section-title">Default lists</h2>
+      <p className="muted">
+        Every batch uses these unless you give it its own list: Batches → click the batch name → Subjects & activities.
+        Renaming or removing an entry later never deletes answers already given; they still show in the analysis.
+      </p>
       <div className="two-col">
         <ListEditor
-          field="faculty"
-          title="Faculty"
-          help="Used in the faculty rating tables and the faculty name lists. One name per line."
-          initial={s.faculty}
+          field="subjects"
+          noun="Subject"
+          title="Subjects (Progress Level)"
+          help="The rows of “How would you rate the syllabus coverage of each subject so far?”."
+          initial={s.subjects}
         />
         <ListEditor
-          field="subjects"
-          title="Subjects (Progress Level)"
-          help="The rows of “How would you rate the syllabus coverage of each subject so far?”. One per line."
-          initial={s.subjects}
+          field="activities"
+          noun="Activity"
+          title="Activities (Progress Level)"
+          help="Used in “Which activities have you attended?”, the skills table and “Which activity helped most?”."
+          initial={s.activities}
+        />
+        <ListEditor
+          field="finalActivities"
+          noun="Activity"
+          title="Activities & programmes (Final Level)"
+          help="The rows of “How would you evaluate the following activities and programmes?”."
+          initial={s.finalActivities}
+        />
+        <ListEditor
+          field="faculty"
+          noun="Faculty member"
+          title="Faculty"
+          help="Used in the faculty rating tables and the faculty name lists, for all batches."
+          initial={s.faculty}
         />
       </div>
       <PasswordForm />

@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { getLevel, resolveLevel } from "@/lib/form/levels";
+import { getLevel, resolveLevel, settingsForBatch } from "@/lib/form/levels";
 import { isLevelId } from "@/lib/form/types";
 import { cachedOpenBatch, cachedSettings } from "@/lib/server/cache";
 import { checkName, submittedLevels } from "@/lib/server/feedback";
@@ -40,6 +40,6 @@ export async function POST(req: Request) {
   if (done.includes(body.level)) {
     return fail("Feedback under this name has already been submitted for this level. Thank you!", 409, { already: true });
   }
-  const settings = await cachedSettings();
+  const settings = settingsForBatch(await cachedSettings(), batch.lists);
   return json({ batch: { id: batch.id, name: batch.name }, name: who.name, level: resolveLevel(body.level, settings), settings });
 }

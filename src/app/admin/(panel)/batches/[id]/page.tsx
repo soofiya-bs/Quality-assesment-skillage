@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RemoveName } from "@/components/admin/RemoveName";
+import { BatchListEditor } from "@/components/admin/SettingsForms";
+import { getSettings } from "@/lib/server/settings";
 import { getDb } from "@/lib/db";
 import { batches } from "@/lib/db/schema";
 import { LEVELS } from "@/lib/form/levels";
@@ -21,7 +23,8 @@ export default async function CompletionPage({ params, searchParams }: Props) {
   const db = await getDb();
   const [batch] = Number.isInteger(id) ? await db.select().from(batches).where(eq(batches.id, id)) : [];
   if (!batch) notFound();
-  const names = await completionList(db, id, level);
+  const [names, defaults] = await Promise.all([completionList(db, id, level), getSettings(db)]);
+  const own = batch.lists ?? {};
 
   return (
     <>
@@ -30,13 +33,49 @@ export default async function CompletionPage({ params, searchParams }: Props) {
           <Link href="/admin" className="back">
             ← Batches
           </Link>
-          <h1>{batch.name} · who has submitted</h1>
-          <p className="muted">
-            Names only, so you can follow up with students who haven’t filled it in. Names are stored separately and
-            are never linked to the answers.
-          </p>
+          <h1>{batch.name}</h1>
+          <p className="muted">This batch’s subjects and activities, and who has submitted feedback.</p>
         </div>
       </div>
+      <h2 className="section-title" id="lists">Subjects & activities</h2>
+      <p className="muted">
+        This batch uses the default lists from Settings unless you change a list here. Changes reach students straight
+        away.
+      </p>
+      <div className="two-col">
+        <BatchListEditor
+          batchId={id}
+          field="subjects"
+          noun="Subject"
+          title="Subjects (Progress Level)"
+          help="Rows of the syllabus coverage question."
+          defaults={defaults.subjects}
+          own={own.subjects ?? null}
+        />
+        <BatchListEditor
+          batchId={id}
+          field="activities"
+          noun="Activity"
+          title="Activities (Progress Level)"
+          help="Attended, skills table and most helpful activity."
+          defaults={defaults.activities}
+          own={own.activities ?? null}
+        />
+        <BatchListEditor
+          batchId={id}
+          field="finalActivities"
+          noun="Activity"
+          title="Activities & programmes (Final Level)"
+          help="Rows of the Final Level activities table."
+          defaults={defaults.finalActivities}
+          own={own.finalActivities ?? null}
+        />
+      </div>
+      <h2 className="section-title">Who has submitted</h2>
+      <p className="muted">
+        Names only, so you can follow up with students who haven’t filled it in. Names are stored separately and are
+        never linked to the answers.
+      </p>
       <div className="tabs">
         {LEVELS.map((l) => (
           <Link key={l.id} href={`/admin/batches/${id}?level=${l.id}`} className={l.id === level ? "active" : ""}>

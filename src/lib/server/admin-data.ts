@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import type { DB } from "../db";
 import { batches, responses, submissions } from "../db/schema";
-import { isLevelId, type Answers, type LevelId } from "../form/types";
+import { isLevelId, type Answers, type BatchLists, type LevelId } from "../form/types";
 import { nameKey, normaliseName } from "../form/validate";
 import { inferDepartment, OTHER_DEPARTMENT } from "../departments";
 import { cleanLevels } from "./feedback";
@@ -11,6 +11,7 @@ export type BatchRow = {
   name: string;
   department: string;
   openLevels: LevelId[];
+  lists: BatchLists | null;
   counts: Partial<Record<LevelId, number>>;
 };
 
@@ -23,7 +24,7 @@ export async function listBatches(db: DB): Promise<BatchRow[]> {
   return rows.map((b) => {
     const c: Partial<Record<LevelId, number>> = {};
     for (const r of counts) if (r.batchId === b.id && isLevelId(r.level)) c[r.level] = r.n;
-    return { id: b.id, name: b.name, department: b.department ?? inferDepartment(b.name), openLevels: cleanLevels(b.openLevels), counts: c };
+    return { id: b.id, name: b.name, department: b.department ?? inferDepartment(b.name), openLevels: cleanLevels(b.openLevels), lists: b.lists ?? null, counts: c };
   });
 }
 
@@ -49,7 +50,7 @@ export async function createBatch(db: DB, name: string): Promise<{ id: number } 
 export async function updateBatch(
   db: DB,
   id: number,
-  patch: { name?: string; openLevels?: LevelId[]; department?: string },
+  patch: { name?: string; openLevels?: LevelId[]; department?: string; lists?: BatchLists },
 ): Promise<{ ok: true } | { error: string }> {
   const set: Partial<typeof batches.$inferInsert> = {};
   if (patch.name !== undefined) {
@@ -58,6 +59,7 @@ export async function updateBatch(
   }
   if (patch.openLevels !== undefined) set.openLevels = cleanLevels(patch.openLevels);
   if (patch.department !== undefined) set.department = patch.department;
+  if (patch.lists !== undefined) set.lists = Object.keys(patch.lists).length ? patch.lists : null;
   try {
     const res = await db.update(batches).set(set).where(eq(batches.id, id)).returning({ id: batches.id });
     return res.length ? { ok: true } : { error: "Batch not found." };

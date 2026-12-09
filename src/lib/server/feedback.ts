@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "../db";
 import { batches, responses, submissions } from "../db/schema";
-import { resolveLevel } from "../form/levels";
-import { isLevelId, LEVEL_IDS, type LevelId } from "../form/types";
+import { resolveLevel, settingsForBatch } from "../form/levels";
+import { isLevelId, LEVEL_IDS, type BatchLists, type LevelId } from "../form/types";
 import { nameKey, normaliseName, validateAnswers } from "../form/validate";
 import { getSettings } from "./settings";
 
-export type OpenBatch = { id: number; name: string; levels: LevelId[] };
+export type OpenBatch = { id: number; name: string; levels: LevelId[]; lists: BatchLists | null };
 
 /** Keeps known levels only, in course order (Initial → Final). */
 export function cleanLevels(v: unknown): LevelId[] {
@@ -18,7 +18,7 @@ export function cleanLevels(v: unknown): LevelId[] {
 
 export async function openBatches(db: DB): Promise<OpenBatch[]> {
   const rows = await db
-    .select({ id: batches.id, name: batches.name, levels: batches.openLevels })
+    .select({ id: batches.id, name: batches.name, levels: batches.openLevels, lists: batches.lists })
     .from(batches)
     .orderBy(asc(batches.name));
   return rows
@@ -30,7 +30,7 @@ export async function openBatches(db: DB): Promise<OpenBatch[]> {
 export async function findOpenBatch(db: DB, id: unknown): Promise<OpenBatch | null> {
   if (typeof id !== "number" || !Number.isInteger(id)) return null;
   const [b] = await db
-    .select({ id: batches.id, name: batches.name, levels: batches.openLevels })
+    .select({ id: batches.id, name: batches.name, levels: batches.openLevels, lists: batches.lists })
     .from(batches)
     .where(eq(batches.id, id));
   if (!b) return null;
@@ -80,7 +80,7 @@ export async function submitFeedback(
   const who = checkName(input.name);
   if ("error" in who) return { ok: false, status: 400, error: who.error };
 
-  const settings = await getSettings(db);
+  const settings = settingsForBatch(await getSettings(db), batch.lists);
   const level = resolveLevel(levelId, settings);
   const { answers, errors } = validateAnswers(level, input.answers, settings);
   if (Object.keys(errors).length) {

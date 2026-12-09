@@ -1,3 +1,4 @@
+import type { BatchLists } from "../form/types";
 import { boolean, date, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 export const admins = pgTable("admins", {
@@ -42,6 +43,8 @@ export const batches = pgTable("batches", {
   openLevel: text("open_level"),
   /** Levels students of this batch can fill in now; empty = closed. */
   openLevels: jsonb("open_levels").$type<string[]>().notNull().default([]),
+  /** This batch's own subjects / activities. A missing list means it uses the default from Settings. */
+  lists: jsonb("lists").$type<BatchLists>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

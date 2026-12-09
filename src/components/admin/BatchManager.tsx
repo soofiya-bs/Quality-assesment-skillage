@@ -109,7 +109,10 @@ export function BatchManager({ batches, levels }: Props) {
                 {batches.map((b) => (
                   <tr key={b.id}>
                     <td>
-                      <strong>{b.name}</strong>
+                      <Link href={`/admin/batches/${b.id}#lists`} className="batch-link" title="Subjects, activities and who has submitted">
+                        <strong>{b.name}</strong>
+                      </Link>
+                      {b.lists && Object.keys(b.lists).length > 0 && <span className="pill pill-own batch-own">own lists</span>}
                     </td>
                     <td>
                       <button
@@ -161,6 +164,9 @@ export function BatchManager({ batches, levels }: Props) {
                       </td>
                     ))}
                     <td className="actions">
+                      <Link className="btn btn-ghost btn-sm" href={`/admin/batches/${b.id}#lists`}>
+                        Lists
+                      </Link>
                       <button
                         className="btn btn-ghost btn-sm"
                         onClick={() => {

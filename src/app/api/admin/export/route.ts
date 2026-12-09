@@ -5,7 +5,7 @@ import { resolveLevel } from "@/lib/form/levels";
 import { isLevelId } from "@/lib/form/types";
 import { listAllResponses, listBatches, listResponses } from "@/lib/server/admin-data";
 import { adminGuard, fail } from "@/lib/server/http";
-import { getSettings } from "@/lib/server/settings";
+import { viewSettings } from "@/lib/server/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ export async function GET(req: Request) {
   if (!isLevelId(levelId)) return fail("Choose a level.");
   const batch = Number(url.searchParams.get("batch")) || undefined;
   const db = await getDb();
-  const level = resolveLevel(levelId, await getSettings(db));
+  const level = resolveLevel(levelId, await viewSettings(db, batch));
   const rows = await listResponses(db, levelId, batch);
   const buf = await buildWorkbook(level, rows);
   const batchPart = batch && rows[0] ? `-${rows[0].batch.replace(/[^\w-]+/g, "_")}` : "";

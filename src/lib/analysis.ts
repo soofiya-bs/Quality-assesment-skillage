@@ -37,7 +37,42 @@ function singleText(q: ResolvedQuestion, a: Answers): string | null {
   return v;
 }
 
-export function sheetColumns(level: ResolvedLevel, data: Row[]): Column[] {
+/**
+ * Admin-edited lists (subjects, activities) can change after students have answered. Any
+ * entry that appears in the answers but not in today's list is added at the end, so earlier
+ * answers never drop out of the sheet or the analysis.
+ */
+export function withAnsweredLabels(level: ResolvedLevel, data: Row[]): ResolvedLevel {
+  const extra = (have: string[], found: Iterable<string>) => {
+    const add = [...new Set(found)].filter((x) => !have.includes(x));
+    return add.length ? [...have, ...add] : have;
+  };
+  return {
+    ...level,
+    sections: level.sections.map((s) => ({
+      ...s,
+      questions: s.questions.map((q) => {
+        if ((q.type === "grid" || q.type === "matrix") && q.rowsFrom) {
+          const keys = data.flatMap((r) => {
+            const v = r.answers[q.id];
+            return v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : [];
+          });
+          return { ...q, rows: extra(q.rows, keys) };
+        }
+        if ((q.type === "single" || q.type === "multi") && q.optionsFrom) {
+          const picked = data
+            .flatMap((r) => (Array.isArray(r.answers[q.id]) ? (r.answers[q.id] as unknown[]) : [r.answers[q.id]]))
+            .filter((x): x is string => typeof x === "string" && x !== q.other);
+          return { ...q, options: extra(q.options, picked) };
+        }
+        return q;
+      }),
+    })),
+  };
+}
+
+export function sheetColumns(levelIn: ResolvedLevel, data: Row[]): Column[] {
+  const level = withAnsweredLabels(levelIn, data);
   const cols: Column[] = [];
   for (const s of level.sections) {
     for (const q of s.questions) {
@@ -191,7 +226,8 @@ function shortLabel(q: ResolvedQuestion) {
   return (q.no ? `Q${q.no} ` : "") + (q.label.length > 70 ? q.label.slice(0, 67) + "…" : q.label);
 }
 
-export function analyse(level: ResolvedLevel, data: Row[]): Analysis {
+export function analyse(levelIn: ResolvedLevel, data: Row[]): Analysis {
+  const level = withAnsweredLabels(levelIn, data);
   const total = data.length;
   const scored: ScoredItem[] = [];
   const facultyAgg = new Map<string, number[]>();

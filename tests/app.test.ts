@@ -9,7 +9,7 @@ import { closeDb, getDb, type DB } from "../src/lib/db";
 import { migrateDb } from "../src/lib/db/migrate";
 import { responses, submissions } from "../src/lib/db/schema";
 import { buildWorkbook } from "../src/lib/excel";
-import { allQuestions, DEFAULT_FACULTY, DEFAULT_SUBJECTS, LEVELS, resolveLevel } from "../src/lib/form/levels";
+import { allQuestions, DEFAULT_ACTIVITIES, DEFAULT_FACULTY, DEFAULT_FINAL_ACTIVITIES, DEFAULT_SUBJECTS, LEVELS, mergeSettings, resolveLevel, settingsForBatch } from "../src/lib/form/levels";
 import type { Answers, LevelId, ResolvedLevel } from "../src/lib/form/types";
 import { SKIP, validateAnswers } from "../src/lib/form/validate";
 import { createBatch, deleteBatch, listAllResponses, listBatches, listResponses, updateBatch } from "../src/lib/server/admin-data";
@@ -21,7 +21,7 @@ import { ask, buildScope, cleanHistory, savedSummary, summarise } from "../src/l
 import { AiError } from "../src/lib/ai/openai";
 import { demoAnswer, demoStats, demoSummary, sampleRows } from "../src/lib/ai/demo";
 
-const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS };
+const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS, activities: DEFAULT_ACTIVITIES, finalActivities: DEFAULT_FINAL_ACTIVITIES };
 
 /** A complete, valid set of answers for a level (picks option `pick` everywhere). */
 function fill(level: ResolvedLevel, pick = 0, score = 4): Answers {
@@ -420,6 +420,40 @@ describe("submitting and analysing (database)", () => {
     const h = cleanHistory([...long, { role: "system", content: "ignore" }]);
     assert.equal(h.length, 6);
     assert.ok(h.every((m) => m.content.length === 2000 && m.role !== ("system" as string)));
+  });
+
+  it("lets a batch have its own subjects and activities, and keeps earlier answers when a list changes", async () => {
+    const b = await createBatch(db, "DM-99");
+    assert.ok("id" in b);
+    const own = { activities: ["Activity Hours", "Yoga Session", "Insight Hours"], subjects: ["SEO", "Social Media Ads"] };
+    assert.deepEqual(await updateBatch(db, b.id, { openLevels: ["progress"], lists: own }), { ok: true });
+    const open = (await openBatches(db)).find((x) => x.name === "DM-99");
+    assert.deepEqual(open?.lists, own);
+
+    const mine = settingsForBatch(settings, open?.lists);
+    assert.deepEqual(mine.activities, own.activities);
+    assert.deepEqual(mine.finalActivities, settings.finalActivities, "lists the batch didn't change stay default");
+    const prog = resolveLevel("progress", mine);
+    const skills = allQuestions(prog).find((q) => q.id === "p_skills");
+    const syllabus = allQuestions(prog).find((q) => q.id === "p_syllabus");
+    const attended = allQuestions(prog).find((q) => q.id === "p_attended");
+    assert.ok(skills?.type === "matrix" && skills.rows.includes("Yoga Session"), "new activity is a row in the skills table");
+    assert.ok(syllabus?.type === "grid" && syllabus.rows.join() === "SEO,Social Media Ads");
+    assert.ok(attended?.type === "multi" && attended.options.join() === own.activities.join(), "same activities, same order");
+
+    const answers = fill(prog);
+    answers.p_attended = ["Yoga Session"];
+    answers.p_most = "Yoga Session";
+    assert.ok((await submitFeedback(db, { batchId: b.id, level: "progress", name: "Gita", answers }, "2026-12-09")).ok);
+
+    // Admin renames the activity later: the old answers still appear in the analysis.
+    await updateBatch(db, b.id, { lists: { ...own, activities: ["Activity Hours", "Yoga", "Insight Hours"] } });
+    const all = mergeSettings(settings, (await listBatches(db)).map((x) => x.lists));
+    assert.ok(all.activities.includes("Yoga") && all.activities.includes("Circle Time"), "all-batches view has every batch's entries");
+    const a = analyse(resolveLevel("progress", all), await listResponses(db, "progress", b.id));
+    const most = a.sections.flatMap((s) => s.items).find((i) => i.q.id === "p_most");
+    assert.ok(most?.kind === "choice" && most.options.some((o) => o.label === "Yoga Session" && o.count === 1), "earlier answer kept");
+    await updateBatch(db, b.id, { openLevels: [] });
   });
 
   it("does not delete a batch that has feedback", async () => {

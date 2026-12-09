@@ -389,3 +389,27 @@ details.card[open] summary { margin-bottom: 10px; }
 .demo-note { margin: 0 0 18px; padding: 14px 18px; border-radius: 14px; background: #fff8e6; border: 1px solid #f3e2b3; color: var(--ink-2); font-size: 14.5px; }
 .demo-note p { margin: 0 0 6px; }
 .demo-note p:last-child { margin: 0; }
+
+/* List editor (Settings and per-batch lists) */
+.list-edit ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.list-edit li { display: flex; align-items: center; gap: 6px; }
+.list-edit li input { flex: 1; min-width: 0; padding: 8px 10px; font-size: 15px; }
+.list-no { width: 22px; text-align: right; color: var(--muted); font-size: 13px; flex: none; }
+.icon-btn { flex: none; width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--field-line); background: #fff; color: var(--ink-2); cursor: pointer; font-size: 15px; line-height: 1; }
+.icon-btn:hover:not(:disabled) { border-color: var(--green); color: var(--ink); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.icon-btn.danger:hover:not(:disabled) { border-color: #c0392b; color: #c0392b; }
+.list-add { display: flex; gap: 8px; margin-top: 10px; padding-left: 28px; }
+.list-add input { flex: 1; min-width: 0; padding: 8px 10px; font-size: 15px; }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.list-head h3 { margin: 0; }
+.pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #f1efe7; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.pill-own { background: var(--green-soft); color: var(--green-dark); }
+.list-plain { margin: 0; padding-left: 22px; display: grid; gap: 4px; color: var(--ink-2); font-size: 15px; }
+.section-title { font-size: 20px; margin: 26px 0 4px; }
+.batch-link { color: var(--ink); text-decoration: none; }
+.batch-link:hover { color: var(--green-dark); text-decoration: underline; }
+.batch-own { margin-left: 8px; font-size: 11.5px; padding: 2px 8px; }
+.row-actions { flex-wrap: wrap; }
+.row-actions .btn { white-space: nowrap; }
+.section-title + .muted { margin-top: 0; }

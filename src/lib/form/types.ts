@@ -6,7 +6,14 @@ export function isLevelId(v: unknown): v is LevelId {
 }
 
 /** Rows that come from admin settings instead of being fixed in the form. */
-export type RowSource = "subjects" | "faculty";
+export type RowSource = "subjects" | "faculty" | "activities" | "finalActivities";
+
+/** Lists the admin edits. Faculty is shared by all batches; the others can be set per batch. */
+export const LIST_KEYS = ["faculty", "subjects", "activities", "finalActivities"] as const;
+export const BATCH_LIST_KEYS = ["subjects", "activities", "finalActivities"] as const;
+export type BatchListKey = (typeof BATCH_LIST_KEYS)[number];
+/** A batch's own lists; a missing key means "use the default list". */
+export type BatchLists = Partial<Record<BatchListKey, string[]>>;
 
 type Base = {
   id: string;
@@ -22,6 +29,8 @@ type Base = {
 export type SingleQ = Base & {
   type: "single";
   options: string[];
+  /** Take the options from an admin-edited list instead (the paper's list is then the default). */
+  optionsFrom?: RowSource;
   /** Adds an "Other" option with a text box. */
   other?: string;
   /** Numeric value per option, for averages. null = not counted (e.g. "Not Attended"). */
@@ -33,6 +42,8 @@ export type SingleQ = Base & {
 export type MultiQ = Base & {
   type: "multi";
   options: string[];
+  /** Take the options from an admin-edited list instead. */
+  optionsFrom?: RowSource;
   other?: string;
   max?: number;
   /** Options that cannot be combined with any other ("No technical issues experienced."). */
@@ -75,13 +86,13 @@ export type Section = { title: string; questions: Question[] };
 
 export type Level = { id: LevelId; title: string; short: string; sections: Section[] };
 
-export type FormSettings = { subjects: string[]; faculty: string[] };
+export type FormSettings = { subjects: string[]; faculty: string[]; activities: string[]; finalActivities: string[] };
 
 /** A question whose dynamic rows have been filled in from settings. */
 export type ResolvedQuestion =
   | Exclude<Question, GridQ | MatrixQ>
-  | (Omit<GridQ, "rows"> & { rows: string[] })
-  | (Omit<MatrixQ, "rows"> & { rows: string[] });
+  | (Omit<GridQ, "rows"> & { rows: string[]; rowsFrom?: RowSource })
+  | (Omit<MatrixQ, "rows"> & { rows: string[]; rowsFrom?: RowSource });
 
 export type ResolvedSection = { title: string; questions: ResolvedQuestion[] };
 export type ResolvedLevel = Omit<Level, "sections"> & { sections: ResolvedSection[] };
