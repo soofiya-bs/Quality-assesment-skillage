@@ -87,10 +87,12 @@ export function validateAnswers(level: ResolvedLevel, raw: unknown, settings: Fo
 
         if (q.nameField) {
           const name = str(input[q.id + NAME_SUFFIX], SHORT_MAX);
-          if (name && q.nameField.source === "faculty" && !settings.faculty.includes(name)) {
-            errors[q.id] = "Please choose a name from the list.";
-          } else if (name) answers[q.id + NAME_SUFFIX] = name;
-          else if (q.nameField.required) errors[q.id] = `Please enter the ${q.nameField.label.toLowerCase()}.`;
+          let nameError = "";
+          if (name && q.nameField.source === "faculty" && !settings.faculty.includes(name)) nameError = "Please choose a name from the list.";
+          else if (name) answers[q.id + NAME_SUFFIX] = name;
+          else if (q.nameField.required) nameError = `Please enter the ${q.nameField.label.toLowerCase()}.`;
+          // Show both problems at once, so the student doesn't fix one and then meet the other.
+          if (nameError) errors[q.id] = errors[q.id] ? `${errors[q.id]} ${nameError}` : nameError;
         }
         break;
       }
@@ -126,8 +128,10 @@ export function validateAnswers(level: ResolvedLevel, raw: unknown, settings: Fo
 
       case "text": {
         const t = str(v, q.maxLength ?? TEXT_MAX);
-        if (t) answers[q.id] = t;
-        else if (q.required) errors[q.id] = "Please write an answer.";
+        // A real answer: at least 2 characters and a letter or digit, so "." or "-" doesn't count.
+        const real = t.length >= 2 && /[\p{L}\p{N}]/u.test(t);
+        if (real) answers[q.id] = t;
+        else if (q.required) errors[q.id] = t ? "Please write a little more." : "Please write an answer.";
         break;
       }
 

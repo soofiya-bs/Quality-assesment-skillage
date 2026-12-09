@@ -100,7 +100,10 @@ edit `src/lib/departments.ts`.
 
 ## Choices made from the paper form
 
-- Choice and rating questions are required. Written answers are optional, so nobody gets stuck.
+- Every question is required, written answers included (at least a couple of real characters, so "." doesn't count),
+  and so is the counsellor or faculty name next to a rating table. A question that only applies after a certain answer
+  is required only when it is shown. Students can still mark "Has not taught me", "Did not attend" or "Not attended"
+  where the paper allows it.
 - Life Lab ratings and questions appear only for students who answered "Yes" to attending. The internship question appears only
   if an internship was attended.
 - In the faculty tables, students can mark a faculty member "Has not taught me". In the activities table, they can mark an

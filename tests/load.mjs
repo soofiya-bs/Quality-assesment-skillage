@@ -36,11 +36,11 @@ function fillAnswers(level, faculty, i) {
       if (q.type === "grid") {
         const cols = q.columns?.length ?? 5;
         a[q.id] = Object.fromEntries(q.rows.map((r) => [r, Math.min(score, cols)]));
-        if (q.nameField?.source === "faculty") a[q.id + "__name"] = faculty[i % faculty.length];
+        if (q.nameField) a[q.id + "__name"] = q.nameField.source === "faculty" ? faculty[i % faculty.length] : "Counsellor A";
       }
       if (q.type === "matrix")
         a[q.id] = Object.fromEntries(q.rows.map((r, j) => [r, (i + j) % 4 === 0 ? "skip" : Object.fromEntries(q.columns.map((c) => [c, score]))]));
-      if (q.type === "text" && i % 3 === 0) a[q.id] = `Answer ${i}: more practical sessions and internet connectivity please.`;
+      if (q.type === "text") a[q.id] = `Answer ${i}: more practical sessions and internet connectivity please.`;
       if (q.type === "names" && q.source === "faculty") a[q.id] = [faculty[i % faculty.length]];
       if (q.type === "pledge") a[q.id] = true;
     }

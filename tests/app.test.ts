@@ -126,7 +126,29 @@ describe("validation", () => {
     assert.deepEqual(validateAnswers(level, fill(level), settings).errors, {});
     const { errors } = validateAnswers(level, {}, settings);
     assert.ok(errors.i_source && errors.i_counsellor && errors.i_pledge);
-    assert.equal(errors.i_suggestions, undefined, "written answers are optional");
+    assert.ok(errors.i_suggestions, "written answers are required too");
+  });
+
+  it("requires every question on every level (conditional ones only when shown)", () => {
+    for (const id of ["initial", "progress", "development", "final"] as LevelId[]) {
+      const lvl = resolveLevel(id, settings);
+      const { errors } = validateAnswers(lvl, {}, settings);
+      const shown = allQuestions(lvl).filter((q) => !q.showIf);
+      for (const q of shown) assert.ok(errors[q.id], `${id}: ${q.id} must be required`);
+      for (const q of allQuestions(lvl).filter((q) => q.type === "grid" && q.nameField)) {
+        const a = fill(lvl);
+        delete a[q.id + "__name"];
+        assert.ok(validateAnswers(lvl, a, settings).errors[q.id], `${id}: the name box of ${q.id} is required`);
+      }
+    }
+  });
+
+  it("does not accept a written answer that is only a dot or a dash", () => {
+    const a = fill(level);
+    a.i_suggestions = ".";
+    assert.match(validateAnswers(level, a, settings).errors.i_suggestions, /write a little more/);
+    a.i_suggestions = "OK";
+    assert.equal(validateAnswers(level, a, settings).errors.i_suggestions, undefined);
   });
 
   it("skips Life Lab ratings when not attended, and drops them if sent", () => {

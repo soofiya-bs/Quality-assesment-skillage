@@ -317,7 +317,7 @@ function TextField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-labelledby={labelId}
-        placeholder="Write your answer (optional)"
+        placeholder="Write your answer"
       />
       {value.length > max * 0.8 && (
         <span className="text-count">

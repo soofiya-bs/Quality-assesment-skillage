@@ -1,7 +1,7 @@
 /**
  * Every question of the paper "Feedback Quality Record", level by level, in the
- * paper's order and wording. Choice and rating questions are required; written
- * answers are optional so nobody gets stuck.
+ * paper's order and wording. Every question is required (see `mandatory` below); a
+ * question that only applies after a certain answer (showIf) is required only when shown.
  */
 import type { FormSettings, Level, LevelId, Question, ResolvedLevel, ResolvedQuestion } from "./types";
 
@@ -69,7 +69,7 @@ function classroom(prefix: string): Question[] {
   ];
 }
 
-export const LEVELS: Level[] = [
+const PAPER_LEVELS: Level[] = [
   // ───────────────────────────── INITIAL ─────────────────────────────
   {
     id: "initial",
@@ -870,6 +870,23 @@ export const LEVELS: Level[] = [
     ],
   },
 ];
+
+/** Makes every question, and every name box that belongs to a rating table, required. */
+function mandatory(level: Level): Level {
+  return {
+    ...level,
+    sections: level.sections.map((s) => ({
+      ...s,
+      questions: s.questions.map((q) =>
+        q.type === "grid" && q.nameField
+          ? { ...q, required: true, nameField: { ...q.nameField, required: true } }
+          : { ...q, required: true },
+      ),
+    })),
+  };
+}
+
+export const LEVELS: Level[] = PAPER_LEVELS.map(mandatory);
 
 export function getLevel(id: LevelId): Level {
   const level = LEVELS.find((l) => l.id === id);
