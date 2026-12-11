@@ -130,7 +130,9 @@ export function validateAnswers(level: ResolvedLevel, raw: unknown, settings: Fo
         const t = str(v, q.maxLength ?? TEXT_MAX);
         // A real answer: at least 2 characters and a letter or digit, so "." or "-" doesn't count.
         const real = t.length >= 2 && /[\p{L}\p{N}]/u.test(t);
-        if (real) answers[q.id] = t;
+        if (real && q.minLength && t.length < q.minLength) {
+          errors[q.id] = `Please write at least ${q.minLength} characters (you have ${t.length}).`;
+        } else if (real) answers[q.id] = t;
         else if (q.required) errors[q.id] = t ? "Please write a little more." : "Please write an answer.";
         break;
       }

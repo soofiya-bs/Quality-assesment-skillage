@@ -95,6 +95,7 @@ export function QuestionField({ q, answers, set, error, settings }: Props) {
           value={(v as string) ?? ""}
           lines={q.lines ?? 3}
           max={q.maxLength ?? 4000}
+          min={q.minLength}
           onChange={(t) => set(q.id, t)}
           labelId={labelId}
         />
@@ -300,12 +301,14 @@ function TextField({
   value,
   lines,
   max,
+  min,
   onChange,
   labelId,
 }: {
   value: string;
   lines: number;
   max: number;
+  min?: number;
   onChange: (t: string) => void;
   labelId: string;
 }) {
@@ -319,6 +322,11 @@ function TextField({
         aria-labelledby={labelId}
         placeholder="Write your answer"
       />
+      {min ? (
+        <span className={`text-min ${value.trim().length >= min ? "text-min-ok" : ""}`}>
+          {value.trim().length} / {min} characters minimum
+        </span>
+      ) : null}
       {value.length > max * 0.8 && (
         <span className="text-count">
           {value.length} / {max}

@@ -4,11 +4,12 @@ import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "../db";
 import { batches, responses, submissions } from "../db/schema";
 import { resolveLevel, settingsForBatch } from "../form/levels";
+import { inferDepartment } from "../departments";
 import { isLevelId, LEVEL_IDS, type BatchLists, type LevelId } from "../form/types";
 import { nameKey, normaliseName, validateAnswers } from "../form/validate";
 import { getSettings } from "./settings";
 
-export type OpenBatch = { id: number; name: string; levels: LevelId[]; lists: BatchLists | null };
+export type OpenBatch = { id: number; name: string; department: string; levels: LevelId[]; lists: BatchLists | null };
 
 /** Keeps known levels only, in course order (Initial → Final). */
 export function cleanLevels(v: unknown): LevelId[] {
@@ -18,11 +19,11 @@ export function cleanLevels(v: unknown): LevelId[] {
 
 export async function openBatches(db: DB): Promise<OpenBatch[]> {
   const rows = await db
-    .select({ id: batches.id, name: batches.name, levels: batches.openLevels, lists: batches.lists })
+    .select({ id: batches.id, name: batches.name, levels: batches.openLevels, lists: batches.lists, department: batches.department })
     .from(batches)
     .orderBy(asc(batches.name));
   return rows
-    .map((r) => ({ ...r, levels: cleanLevels(r.levels) }))
+    .map((r) => ({ ...r, department: r.department ?? inferDepartment(r.name), levels: cleanLevels(r.levels) }))
     .filter((r) => r.levels.length > 0)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
@@ -30,12 +31,12 @@ export async function openBatches(db: DB): Promise<OpenBatch[]> {
 export async function findOpenBatch(db: DB, id: unknown): Promise<OpenBatch | null> {
   if (typeof id !== "number" || !Number.isInteger(id)) return null;
   const [b] = await db
-    .select({ id: batches.id, name: batches.name, levels: batches.openLevels, lists: batches.lists })
+    .select({ id: batches.id, name: batches.name, levels: batches.openLevels, lists: batches.lists, department: batches.department })
     .from(batches)
     .where(eq(batches.id, id));
   if (!b) return null;
   const levels = cleanLevels(b.levels);
-  return levels.length ? { ...b, levels } : null;
+  return levels.length ? { ...b, department: b.department ?? inferDepartment(b.name), levels } : null;
 }
 
 /** Which of the batch's open levels this student has already submitted. */
@@ -81,7 +82,7 @@ export async function submitFeedback(
   if ("error" in who) return { ok: false, status: 400, error: who.error };
 
   const settings = settingsForBatch(await getSettings(db), batch.lists);
-  const level = resolveLevel(levelId, settings);
+  const level = resolveLevel(levelId, settings, batch.department);
   const { answers, errors } = validateAnswers(level, input.answers, settings);
   if (Object.keys(errors).length) {
     return { ok: false, status: 400, error: "Some answers are missing.", errors };

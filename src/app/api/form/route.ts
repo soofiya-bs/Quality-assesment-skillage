@@ -40,6 +40,7 @@ export async function POST(req: Request) {
   if (done.includes(body.level)) {
     return fail("Feedback under this name has already been submitted for this level. Thank you!", 409, { already: true });
   }
-  const settings = settingsForBatch(await cachedSettings(), batch.lists);
-  return json({ batch: { id: batch.id, name: batch.name }, name: who.name, level: resolveLevel(body.level, settings), settings });
+  const { forms: _forms, ...settings } = settingsForBatch(await cachedSettings(), batch.lists);
+  const level = resolveLevel(body.level, { ...settings, forms: _forms }, batch.department);
+  return json({ batch: { id: batch.id, name: batch.name }, name: who.name, level, settings });
 }

@@ -31,7 +31,8 @@ export async function GET(req: Request) {
   if (!isLevelId(levelId)) return fail("Choose a level.");
   const batch = Number(url.searchParams.get("batch")) || undefined;
   const db = await getDb();
-  const level = resolveLevel(levelId, await viewSettings(db, batch));
+  const view = await viewSettings(db, batch);
+  const level = resolveLevel(levelId, view.settings, view.department);
   const rows = await listResponses(db, levelId, batch);
   const buf = await buildWorkbook(level, rows);
   const batchPart = batch && rows[0] ? `-${rows[0].batch.replace(/[^\w-]+/g, "_")}` : "";

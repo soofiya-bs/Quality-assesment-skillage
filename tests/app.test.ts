@@ -19,6 +19,9 @@ import { buildOverallWorkbook } from "../src/lib/excel";
 import { openBatches, submittedLevels, submitFeedback } from "../src/lib/server/feedback";
 import { ask, buildScope, cleanHistory, savedSummary, summarise } from "../src/lib/server/ai";
 import { AiError } from "../src/lib/ai/openai";
+import { buildLevel } from "../src/lib/form/edit";
+import { saveForm, getSettings, resetForm } from "../src/lib/server/settings";
+import { getLevel } from "../src/lib/form/levels";
 import { demoAnswer, demoStats, demoSummary, sampleRows } from "../src/lib/ai/demo";
 
 const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS, activities: DEFAULT_ACTIVITIES, finalActivities: DEFAULT_FINAL_ACTIVITIES };
@@ -454,6 +457,73 @@ describe("submitting and analysing (database)", () => {
     const most = a.sections.flatMap((s) => s.items).find((i) => i.q.id === "p_most");
     assert.ok(most?.kind === "choice" && most.options.some((o) => o.label === "Yoga Session" && o.count === 1), "earlier answer kept");
     await updateBatch(db, b.id, { openLevels: [] });
+  });
+
+  it("lets the admin edit questions: add, delete, reorder, required, minimum length, per department", async () => {
+    const paper = getLevel("initial");
+    const sections = structuredClone(paper.sections).map((sec) => ({ ...sec, questions: sec.questions as Record<string, unknown>[] }));
+    // Delete the first question, make the second optional, rename a choice list, add two new questions.
+    const removed = sections[0].questions.shift()!;
+    sections[0].questions[0].required = false;
+    sections[0].questions[0].label = "Edited label";
+    sections.at(-2)!.questions.push(
+      { id: "c_dmonly1", kind: "text", label: "Which tool do you use most for SEO?", required: true, minLength: 15, departments: ["Digital Marketing"] },
+      { id: "c_allrate", kind: "rating", label: "Rate the canteen", required: false },
+    );
+    // Reorder sections: last first.
+    sections.unshift(sections.pop()!);
+
+    const bad = buildLevel({ sections: [{ title: "x", questions: [{ id: "evil", kind: "text", label: "x" }] }] }, paper, paper);
+    assert.equal(typeof bad, "string", "unknown ids are refused");
+    assert.equal(typeof buildLevel({ sections: [{ title: "x", questions: [{ id: "c_abcd1", kind: "text", label: "x", minLength: -3 }] }] }, paper, paper), "string");
+
+    const level = buildLevel({ sections }, paper, paper);
+    assert.ok(typeof level !== "string", String(level));
+    const q = (id: string) => level.sections.flatMap((s) => s.questions).find((x) => x.id === id);
+    assert.equal(q(removed.id as string), undefined);
+    assert.equal(level.sections[0].title, paper.sections.at(-1)!.title);
+    const dm = q("c_dmonly1");
+    assert.ok(dm?.type === "text" && dm.minLength === 15 && dm.departments?.join() === "Digital Marketing");
+    const rate = q("c_allrate");
+    assert.ok(rate?.type === "single" && rate.scores?.length === 5 && rate.required === false);
+
+    const db = await getDb();
+    await saveForm(db, level);
+    const s2 = await getSettings(db);
+    const forDm = resolveLevel("initial", s2, "Digital Marketing");
+    const forBa = resolveLevel("initial", s2, "Business Administration and Hospital Management");
+    const ids = (l: ResolvedLevel) => allQuestions(l).map((x) => x.id);
+    assert.ok(ids(forDm).includes("c_dmonly1") && !ids(forBa).includes("c_dmonly1"), "DM-only question only for DM");
+    assert.ok(ids(resolveLevel("initial", s2)).includes("c_dmonly1"), "admin views see every question");
+
+    // Minimum characters and optional questions are enforced.
+    const answers = fill(forDm);
+    answers.c_dmonly1 = "Ahrefs";
+    let r = validateAnswers(forDm, answers, s2);
+    assert.match(r.errors.c_dmonly1 ?? "", /at least 15 characters/);
+    answers.c_dmonly1 = "Google Search Console, daily";
+    delete answers.c_allrate;
+    delete answers[allQuestions(forDm).find((x) => x.label === "Edited label")!.id];
+    r = validateAnswers(forDm, answers, s2);
+    assert.deepEqual(r.errors, {});
+
+    // A BA batch can submit without the DM question.
+    const b = await createBatch(db, "BAHM-77");
+    assert.ok("id" in b);
+    await updateBatch(db, b.id, { openLevels: ["initial"] });
+    const baAnswers = fill(forBa);
+    delete baAnswers.c_allrate;
+    assert.deepEqual(await submitFeedback(db, { batchId: b.id, level: "initial", name: "Asha", answers: baAnswers }, "2026-12-11"), { ok: true });
+    const d = await createBatch(db, "DM-77");
+    assert.ok("id" in d);
+    await updateBatch(db, d.id, { openLevels: ["initial"] });
+    const dmMissing = await submitFeedback(db, { batchId: d.id, level: "initial", name: "Asha", answers: baAnswers }, "2026-12-11");
+    assert.ok(!dmMissing.ok && dmMissing.errors?.c_dmonly1, "DM batch must answer the DM question");
+
+    await resetForm(db, "initial");
+    assert.equal((await getSettings(db)).forms?.initial, undefined);
+    await updateBatch(db, b.id, { openLevels: [] });
+    await updateBatch(db, d.id, { openLevels: [] });
   });
 
   it("does not delete a batch that has feedback", async () => {

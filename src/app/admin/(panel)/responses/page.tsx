@@ -74,8 +74,8 @@ export default async function ResponsesPage({ searchParams }: Props) {
     );
   }
 
-  const [settings, rows] = await Promise.all([viewSettings(db, batchId), listResponses(db, levelId, batchId)]);
-  const level = resolveLevel(levelId, settings);
+  const [{ settings, department }, rows] = await Promise.all([viewSettings(db, batchId), listResponses(db, levelId, batchId)]);
+  const level = resolveLevel(levelId, settings, department);
   const columns = sheetColumns(level, rows);
   const analysis = analyse(level, rows);
   const sheetHeaders = columns.map((c) => ({ key: c.key, header: c.header, section: c.section }));

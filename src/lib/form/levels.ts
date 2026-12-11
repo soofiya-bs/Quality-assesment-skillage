@@ -933,15 +933,42 @@ export function mergeSettings(defaults: FormSettings, lists: (BatchLists | null 
   return out;
 }
 
-export function resolveLevel(id: LevelId, settings: FormSettings): ResolvedLevel {
-  const level = getLevel(id);
-  return {
-    ...level,
-    sections: level.sections.map((s) => ({
-      title: s.title,
-      questions: s.questions.map((q) => resolveQuestion(q, settings)),
-    })),
-  };
+/** The questions of a level as they are now: the admin's version if edited, the paper form otherwise. */
+export function currentLevel(id: LevelId, settings: Pick<FormSettings, "forms">): Level {
+  return settings.forms?.[id] ?? getLevel(id);
+}
+
+/** Does this question apply to a batch of this department? (No department given = show everything.) */
+export function forDepartment(q: { departments?: string[] }, department?: string | null): boolean {
+  if (!department || !q.departments?.length) return true;
+  const d = department.toLowerCase();
+  return q.departments.some((x) => x.toLowerCase() === d);
+}
+
+/**
+ * The level ready to show or check: lists filled in, and, when a department is given, only the
+ * questions for that department. A follow-up question whose parent question is gone, or whose
+ * expected answer no longer exists, is shown to everyone rather than hidden for good.
+ */
+export function resolveLevel(id: LevelId, settings: FormSettings, department?: string | null): ResolvedLevel {
+  const level = currentLevel(id, settings);
+  const sections = level.sections
+    .map((s) => ({ title: s.title, questions: s.questions.filter((q) => forDepartment(q, department)).map((q) => resolveQuestion(q, settings)) }))
+    .filter((s) => s.questions.length);
+  const byId = new Map(sections.flatMap((s) => s.questions).map((q) => [q.id, q]));
+  for (const s of sections) {
+    s.questions = s.questions.map((q) => {
+      if (!q.showIf) return q;
+      const parent = byId.get(q.showIf.q);
+      const options = parent && "options" in parent ? parent.options : null;
+      const want = q.showIf.equals ?? q.showIf.notEquals;
+      const ok = parent && (!options || want === undefined || options.includes(want));
+      if (ok) return q;
+      const { showIf: _drop, ...rest } = q;
+      return rest as ResolvedQuestion;
+    });
+  }
+  return { ...level, sections };
 }
 
 export function allQuestions(level: ResolvedLevel): ResolvedQuestion[] {

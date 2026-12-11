@@ -1,8 +1,10 @@
 import type { DB } from "../db";
 import { batches, settings } from "../db/schema";
 import { DEFAULT_ACTIVITIES, DEFAULT_FACULTY, DEFAULT_FINAL_ACTIVITIES, DEFAULT_SUBJECTS } from "../form/levels";
-import type { BatchLists, FormSettings } from "../form/types";
-import { BATCH_LIST_KEYS } from "../form/types";
+import type { BatchLists, FormSettings, Level, LevelId } from "../form/types";
+import { BATCH_LIST_KEYS, LEVEL_IDS } from "../form/types";
+import { eq } from "drizzle-orm";
+import { inferDepartment } from "../departments";
 import { mergeSettings, settingsForBatch } from "../form/levels";
 
 function strings(v: unknown, fallback: string[]): string[] {
@@ -17,7 +19,30 @@ export async function getSettings(db: DB): Promise<FormSettings> {
     subjects: strings(map.get("subjects"), DEFAULT_SUBJECTS),
     activities: strings(map.get("activities"), DEFAULT_ACTIVITIES),
     finalActivities: strings(map.get("finalActivities"), DEFAULT_FINAL_ACTIVITIES),
+    forms: storedForms(map),
   };
+}
+
+const formKey = (id: LevelId) => `form:${id}`;
+
+function storedForms(map: Map<string, unknown>): Partial<Record<LevelId, Level>> {
+  const out: Partial<Record<LevelId, Level>> = {};
+  for (const id of LEVEL_IDS) {
+    const v = map.get(formKey(id)) as Level | undefined;
+    if (v && Array.isArray(v.sections) && v.id === id) out[id] = v;
+  }
+  return out;
+}
+
+/** Stores the admin's version of a level's questions. */
+export async function saveForm(db: DB, level: Level) {
+  const key = formKey(level.id);
+  await db.insert(settings).values({ key, value: level }).onConflictDoUpdate({ target: settings.key, set: { value: level } });
+}
+
+/** Back to the paper form for this level. */
+export async function resetForm(db: DB, id: LevelId) {
+  await db.delete(settings).where(eq(settings.key, formKey(id)));
 }
 
 /** Trims, drops blanks and duplicates (case-insensitive), keeps order. */
@@ -42,12 +67,18 @@ export async function saveSetting(db: DB, key: keyof FormSettings, value: string
     .onConflictDoUpdate({ target: settings.key, set: { value } });
 }
 
-/** Lists for an admin view: one batch's lists, or (all batches) every entry any batch uses. */
-export async function viewSettings(db: DB, batchId?: number): Promise<FormSettings> {
+/**
+ * Lists and questions for an admin view: one batch's lists and its department's questions, or
+ * (all batches) every entry any batch uses and every question.
+ */
+export async function viewSettings(db: DB, batchId?: number): Promise<{ settings: FormSettings; department: string | null }> {
   const defaults = await getSettings(db);
-  const rows = await db.select({ id: batches.id, lists: batches.lists }).from(batches);
-  if (batchId) return settingsForBatch(defaults, rows.find((r) => r.id === batchId)?.lists);
-  return mergeSettings(defaults, rows.map((r) => r.lists));
+  const rows = await db.select({ id: batches.id, name: batches.name, lists: batches.lists, department: batches.department }).from(batches);
+  if (batchId) {
+    const b = rows.find((r) => r.id === batchId);
+    return { settings: settingsForBatch(defaults, b?.lists), department: b ? b.department ?? inferDepartment(b.name) : null };
+  }
+  return { settings: mergeSettings(defaults, rows.map((r) => r.lists)), department: null };
 }
 
 /**

@@ -1,0 +1,431 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { listSource, NEW_KINDS, newQuestion, optionsEditable, rowsEditable, type NewKind } from "@/lib/form/edit";
+import type { Level, Question } from "@/lib/form/types";
+import { api } from "./api";
+import { ItemsEditor } from "./SettingsForms";
+
+type EditQ = Question & { kind?: NewKind };
+type EditSection = { title: string; questions: EditQ[] };
+
+const LIST_NAMES: Record<string, string> = {
+  subjects: "Subjects",
+  activities: "Activities (Progress Level)",
+  finalActivities: "Activities & programmes (Final Level)",
+  faculty: "Faculty",
+};
+
+const TYPE_NAMES: Record<Question["type"], string> = {
+  single: "One choice",
+  multi: "Several choices",
+  grid: "Rating table",
+  matrix: "Rating table",
+  text: "Written answer",
+  names: "Names",
+  pledge: "Tick box",
+};
+
+function typeName(q: Question) {
+  if (q.type === "single" && q.display === "scale") return "Rating";
+  return TYPE_NAMES[q.type];
+}
+
+const newId = () => `c_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+export function FormEditor({
+  level,
+  edited,
+  departments,
+}: {
+  level: Level;
+  /** Whether the admin has changed this level before (otherwise it is the paper form). */
+  edited: boolean;
+  departments: string[];
+}) {
+  const router = useRouter();
+  const initial = useMemo<EditSection[]>(() => structuredClone(level.sections) as EditSection[], [level]);
+  const [sections, setSections] = useState<EditSection[]>(initial);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const dirty = JSON.stringify(sections) !== JSON.stringify(initial);
+
+  useEffect(() => setSections(initial), [initial]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const all = sections.flatMap((s) => s.questions);
+  const byId = new Map(all.map((q) => [q.id, q]));
+
+  const change = (next: EditSection[]) => {
+    setSections(next);
+    setMsg(null);
+  };
+  const updateQ = (id: string, fn: (q: EditQ) => EditQ) =>
+    change(sections.map((s) => ({ ...s, questions: s.questions.map((q) => (q.id === id ? fn(q) : q)) })));
+
+  /** Renaming a choice also updates follow-up questions that wait for that choice. */
+  const setOptions = (id: string, next: string[]) => {
+    const prev = byId.get(id);
+    const before = prev && "options" in prev ? prev.options : [];
+    const renamed = new Map<string, string>();
+    if (before.length === next.length) before.forEach((o, i) => o !== next[i] && renamed.set(o, next[i]));
+    change(
+      sections.map((s) => ({
+        ...s,
+        questions: s.questions.map((q) => {
+          if (q.id === id) return { ...q, options: next } as EditQ;
+          if (q.showIf?.q === id) {
+            const si = { ...q.showIf };
+            if (si.equals && renamed.has(si.equals)) si.equals = renamed.get(si.equals);
+            if (si.notEquals && renamed.has(si.notEquals)) si.notEquals = renamed.get(si.notEquals);
+            return { ...q, showIf: si };
+          }
+          return q;
+        }),
+      })),
+    );
+  };
+
+  /** Moves a question one place; at the edge of a section it moves into the next section. */
+  const moveQ = (si: number, qi: number, d: -1 | 1) => {
+    const next = sections.map((s) => ({ ...s, questions: [...s.questions] }));
+    const qs = next[si].questions;
+    const t = qi + d;
+    if (t >= 0 && t < qs.length) [qs[qi], qs[t]] = [qs[t], qs[qi]];
+    else {
+      const [q] = qs.splice(qi, 1);
+      if (d === -1 && si > 0) next[si - 1].questions.push(q);
+      else if (d === 1 && si < next.length - 1) next[si + 1].questions.unshift(q);
+      else return;
+    }
+    change(next);
+  };
+
+  const removeQ = (id: string) => {
+    const q = byId.get(id)!;
+    const followers = all.filter((x) => x.showIf?.q === id);
+    const extra = followers.length ? `\n\n${followers.length} follow-up question(s) depend on it and will then be shown to everyone.` : "";
+    if (!confirm(`Delete “${q.label || "this question"}”?\n\nAnswers already given to it stay saved, but no longer appear in the sheet or analysis.${extra}`)) return;
+    change(sections.map((s) => ({ ...s, questions: s.questions.filter((x) => x.id !== id) })));
+  };
+
+  const addQ = (si: number, kind: NewKind) => {
+    const id = newId();
+    const q = { ...newQuestion(kind, id), kind } as EditQ;
+    change(sections.map((s, i) => (i === si ? { ...s, questions: [...s.questions, q] } : s)));
+    setOpen(new Set(open).add(id));
+  };
+
+  const moveS = (si: number, d: -1 | 1) => {
+    const next = [...sections];
+    [next[si], next[si + d]] = [next[si + d], next[si]];
+    change(next);
+  };
+
+  async function save() {
+    const empty = all.find((q) => !q.label.trim());
+    if (empty) {
+      setOpen(new Set(open).add(empty.id));
+      setMsg({ ok: false, text: "A question has no text yet." });
+      return;
+    }
+    setBusy(true);
+    const res = await api("PUT", `/api/admin/forms/${level.id}`, { sections });
+    setBusy(false);
+    setMsg(res.ok ? { ok: true, text: "Saved. Students see the new questions straight away." } : { ok: false, text: res.error ?? "Could not save." });
+    if (res.ok) router.refresh();
+  }
+
+  async function reset() {
+    if (!confirm(`Put ${level.short} back to the original paper form? All your changes to this level's questions will be removed.`)) return;
+    setBusy(true);
+    const res = await api("DELETE", `/api/admin/forms/${level.id}`);
+    setBusy(false);
+    setMsg(res.ok ? { ok: true, text: "Back to the paper form." } : { ok: false, text: res.error ?? "Could not reset." });
+    if (res.ok) router.refresh();
+  }
+
+  const toggle = (id: string) => {
+    const n = new Set(open);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    setOpen(n);
+  };
+
+  return (
+    <div className="form-editor">
+      <div className="fe-bar">
+        <span className="muted small">
+          {all.length} questions · {all.filter((q) => q.required).length} required
+          {edited ? " · edited" : " · paper form"}
+        </span>
+        <span className="fe-bar-actions">
+          {msg && <span className={msg.ok ? "ok-text" : "err-text"}>{msg.text}</span>}
+          <button className="btn btn-ghost btn-sm" onClick={() => setOpen(open.size ? new Set() : new Set(all.map((q) => q.id)))}>
+            {open.size ? "Close all" : "Open all"}
+          </button>
+          {dirty && (
+            <button className="btn btn-ghost btn-sm" onClick={() => change(initial)} disabled={busy}>
+              Undo changes
+            </button>
+          )}
+          <button className="btn btn-primary btn-sm" onClick={save} disabled={busy || !dirty}>
+            Save
+          </button>
+        </span>
+      </div>
+
+      {sections.map((s, si) => (
+        <section key={si} className="fe-section card pad">
+          <div className="fe-section-head">
+            <input
+              className="fe-section-title"
+              value={s.title}
+              maxLength={120}
+              aria-label={`Section ${si + 1} title`}
+              onChange={(e) => change(sections.map((x, i) => (i === si ? { ...x, title: e.target.value } : x)))}
+            />
+            <button className="icon-btn" disabled={si === 0} onClick={() => moveS(si, -1)} title="Move section up" aria-label="Move section up">
+              ↑
+            </button>
+            <button
+              className="icon-btn"
+              disabled={si === sections.length - 1}
+              onClick={() => moveS(si, 1)}
+              title="Move section down"
+              aria-label="Move section down"
+            >
+              ↓
+            </button>
+            <button
+              className="icon-btn danger"
+              disabled={sections.length === 1}
+              title="Delete section"
+              aria-label={`Delete section ${s.title}`}
+              onClick={() => {
+                if (s.questions.length && !confirm(`Delete the section “${s.title}” and its ${s.questions.length} question(s)?`)) return;
+                change(sections.filter((_, i) => i !== si));
+              }}
+            >
+              ✕
+            </button>
+          </div>
+
+          {s.questions.length === 0 && <p className="muted small">No questions in this section yet.</p>}
+          <ol className="fe-questions">
+            {s.questions.map((q, qi) => (
+              <QuestionCard
+                key={q.id}
+                q={q}
+                open={open.has(q.id)}
+                toggle={() => toggle(q.id)}
+                first={si === 0 && qi === 0}
+                last={si === sections.length - 1 && qi === s.questions.length - 1}
+                move={(d) => moveQ(si, qi, d)}
+                remove={() => removeQ(q.id)}
+                update={(fn) => updateQ(q.id, fn)}
+                setOptions={(o) => setOptions(q.id, o)}
+                parent={q.showIf ? byId.get(q.showIf.q) : undefined}
+                departments={departments}
+              />
+            ))}
+          </ol>
+
+          <div className="fe-add">
+            <span className="muted small">Add a question:</span>
+            {NEW_KINDS.map((k) => (
+              <button key={k.kind} className="btn btn-ghost btn-sm" onClick={() => addQ(si, k.kind)}>
+                + {k.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+
+      <div className="fe-foot">
+        <button className="btn btn-ghost btn-sm" onClick={() => change([...sections, { title: "New section", questions: [] }])}>
+          + Add section
+        </button>
+        {edited && (
+          <button className="btn btn-ghost btn-sm" onClick={reset} disabled={busy}>
+            Reset to the paper form
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function QuestionCard({
+  q,
+  open,
+  toggle,
+  first,
+  last,
+  move,
+  remove,
+  update,
+  setOptions,
+  parent,
+  departments,
+}: {
+  q: EditQ;
+  open: boolean;
+  toggle: () => void;
+  first: boolean;
+  last: boolean;
+  move: (d: -1 | 1) => void;
+  remove: () => void;
+  update: (fn: (q: EditQ) => EditQ) => void;
+  setOptions: (o: string[]) => void;
+  parent?: EditQ;
+  departments: string[];
+}) {
+  const src = listSource(q);
+  const deps = q.departments ?? [];
+  const setDeps = (next: string[]) =>
+    update((x) => {
+      const y = { ...x } as EditQ;
+      if (next.length) y.departments = next;
+      else delete y.departments;
+      return y;
+    });
+
+  return (
+    <li className={`fe-q ${open ? "open" : ""}`}>
+      <div className="fe-q-head">
+        <button className="fe-q-toggle" onClick={toggle} aria-expanded={open}>
+          <span className="fe-q-no">{q.no ? `${q.no}.` : "–"}</span>
+          <span className="fe-q-label">{q.label || <em className="muted">New question – click to write it</em>}</span>
+        </button>
+        <span className="fe-tags">
+          <span className="pill">{typeName(q)}</span>
+          {!q.required && <span className="pill">Optional</span>}
+          {q.type === "text" && q.minLength ? <span className="pill">Min {q.minLength} chars</span> : null}
+          {deps.length > 0 && <span className="pill pill-own">{deps.length === 1 ? deps[0] : `${deps.length} departments`} only</span>}
+          {q.showIf && <span className="pill">Follow-up</span>}
+        </span>
+        <span className="fe-q-actions">
+          <button className="icon-btn" disabled={first} onClick={() => move(-1)} title="Move up" aria-label="Move up">
+            ↑
+          </button>
+          <button className="icon-btn" disabled={last} onClick={() => move(1)} title="Move down" aria-label="Move down">
+            ↓
+          </button>
+          <button className="icon-btn danger" onClick={remove} title="Delete question" aria-label={`Delete question ${q.label}`}>
+            ✕
+          </button>
+        </span>
+      </div>
+
+      {open && (
+        <div className="fe-q-body">
+          <label className="fe-field">
+            <span>Question</span>
+            <textarea rows={2} maxLength={1000} value={q.label} onChange={(e) => update((x) => ({ ...x, label: e.target.value }))} />
+          </label>
+          <label className="fe-field">
+            <span>Help text (optional, shown under the question)</span>
+            <input type="text" maxLength={500} value={q.hint ?? ""} onChange={(e) => update((x) => ({ ...x, hint: e.target.value }))} />
+          </label>
+
+          <div className="fe-row">
+            <label className="fe-check">
+              <input type="checkbox" checked={!!q.required} onChange={(e) => update((x) => ({ ...x, required: e.target.checked }))} />
+              Required
+            </label>
+            {q.type === "text" && (
+              <span className="fe-min">
+                <label className="fe-check">
+                  <input
+                    type="checkbox"
+                    checked={!!q.minLength}
+                    onChange={(e) =>
+                      update((x) => {
+                        const y = { ...x } as EditQ & { minLength?: number };
+                        if (e.target.checked) y.minLength = 20;
+                        else delete y.minLength;
+                        return y;
+                      })
+                    }
+                  />
+                  Minimum characters
+                </label>
+                {q.minLength ? (
+                  <input
+                    type="number"
+                    min={1}
+                    max={2000}
+                    value={q.minLength}
+                    aria-label="Minimum characters"
+                    onChange={(e) => update((x) => ({ ...x, minLength: Math.max(1, Math.min(2000, Math.round(Number(e.target.value) || 1))) }) as EditQ)}
+                  />
+                ) : null}
+              </span>
+            )}
+          </div>
+
+          <fieldset className="fe-deps">
+            <legend>Who sees it</legend>
+            <label className="fe-check">
+              <input type="checkbox" checked={deps.length === 0} onChange={() => setDeps([])} />
+              All departments
+            </label>
+            {departments.map((d) => (
+              <label key={d} className="fe-check">
+                <input
+                  type="checkbox"
+                  checked={deps.includes(d)}
+                  onChange={(e) => setDeps(e.target.checked ? [...deps, d] : deps.filter((x) => x !== d))}
+                />
+                {d} only
+              </label>
+            ))}
+          </fieldset>
+
+          {q.showIf && (
+            <p className="muted small">
+              Follow-up: shown only when “{parent?.label ?? "an earlier question"}” is answered{" "}
+              {q.showIf.equals !== undefined ? `“${q.showIf.equals}”` : `anything but “${q.showIf.notEquals}”`}.
+            </p>
+          )}
+
+          {src ? (
+            <p className="muted small">
+              {q.type === "grid" || q.type === "matrix" ? "Rows" : "Choices"} come from the <strong>{LIST_NAMES[src] ?? src}</strong> list: edit
+              it in Settings, or per batch on the batch page.
+            </p>
+          ) : null}
+
+          {optionsEditable(q) && (
+            <div className="fe-field">
+              <span>Answer choices</span>
+              <ItemsEditor items={q.options} setItems={setOptions} noun="Choice" />
+            </div>
+          )}
+          {q.type === "single" && q.scores && (
+            <p className="muted small">
+              Rating scale: {q.options.join(" → ")}. The choices stay fixed so scores can be compared across batches.
+            </p>
+          )}
+          {rowsEditable(q) && (
+            <div className="fe-field">
+              <span>Rows to rate</span>
+              <ItemsEditor items={q.rows} setItems={(rows) => update((x) => ({ ...x, rows }) as EditQ)} noun="Row" />
+            </div>
+          )}
+          {q.type === "matrix" && <p className="muted small">Columns: {q.columns.join(", ")}.</p>}
+          {q.type === "grid" && q.columns && <p className="muted small">Columns: {q.columns.join(", ")}.</p>}
+        </div>
+      )}
+    </li>
+  );
+}
+

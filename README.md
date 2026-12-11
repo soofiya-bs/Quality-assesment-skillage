@@ -50,6 +50,17 @@ npm run dev
 
 ## Using it
 
+1. **Questions:** pick a level, then click any question to edit it. You can:
+   - change the question or its help text, its answer choices, or the rows of a rating table
+   - tick **Required** (untick it for an optional question)
+   - for a written answer, tick **Minimum characters** and set the number (students see a counter)
+   - under **Who sees it**, choose a department (for example "Digital Marketing only"). Batches of other
+     departments don't get that question. Leave **All departments** ticked for everyone.
+   - move questions and sections with ↑ ↓, delete them with ✕, and add new ones at the end of each section
+     (written answer, one choice, several choices, rating, rating table)
+   - press **Save**. **Reset to the paper form** undoes all changes to that level.
+   Rating scales (Very Poor → Excellent and similar) keep their choices so scores stay comparable. Deleting a
+   question keeps the answers already given in the database, but they no longer appear in the sheet or analysis.
 1. **Settings:** check the default lists: subjects and activities for the Progress level, activities & programmes for
    the Final level, and faculty (13 names from the paper). Add, rename, remove and reorder entries (↑ ↓), then **Save**.
    The order is the order students see.

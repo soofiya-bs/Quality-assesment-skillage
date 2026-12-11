@@ -5,7 +5,7 @@ import { useState } from "react";
 import { api } from "./api";
 
 /** Add, rename, remove and reorder entries, then save the whole list at once. */
-function ItemsEditor({
+export function ItemsEditor({
   items,
   setItems,
   noun,

@@ -38,7 +38,7 @@ function singleText(q: ResolvedQuestion, a: Answers): string | null {
 }
 
 /**
- * Admin-edited lists (subjects, activities) can change after students have answered. Any
+ * Admin-edited lists, rows and choices can change after students have answered. Any
  * entry that appears in the answers but not in today's list is added at the end, so earlier
  * answers never drop out of the sheet or the analysis.
  */
@@ -52,14 +52,14 @@ export function withAnsweredLabels(level: ResolvedLevel, data: Row[]): ResolvedL
     sections: level.sections.map((s) => ({
       ...s,
       questions: s.questions.map((q) => {
-        if ((q.type === "grid" || q.type === "matrix") && q.rowsFrom) {
+        if (q.type === "grid" || q.type === "matrix") {
           const keys = data.flatMap((r) => {
             const v = r.answers[q.id];
             return v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : [];
           });
           return { ...q, rows: extra(q.rows, keys) };
         }
-        if ((q.type === "single" || q.type === "multi") && q.optionsFrom) {
+        if ((q.type === "single" && !q.scores) || q.type === "multi") {
           const picked = data
             .flatMap((r) => (Array.isArray(r.answers[q.id]) ? (r.answers[q.id] as unknown[]) : [r.answers[q.id]]))
             .filter((x): x is string => typeof x === "string" && x !== q.other);

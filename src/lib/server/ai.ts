@@ -24,7 +24,7 @@ export function dailyLimit(): number {
 export type Scope = { key: string; label: string; context: string; total: number; hash: string };
 
 export async function buildScope(db: DB, level: LevelId | "all", batchId?: number): Promise<Scope> {
-  const settings = await viewSettings(db, level === "all" ? undefined : batchId);
+  const { settings, department } = await viewSettings(db, level === "all" ? undefined : batchId);
   let label: string;
   let context: string;
   let total: number;
@@ -39,7 +39,7 @@ export async function buildScope(db: DB, level: LevelId | "all", batchId?: numbe
     batchId = undefined;
   } else {
     const rows = await listResponses(db, level, batchId);
-    const resolved = resolveLevel(level, settings);
+    const resolved = resolveLevel(level, settings, department);
     const batchName = batchId ? (await listBatches(db)).find((b) => b.id === batchId)?.name : undefined;
     label = `${LEVELS.find((l) => l.id === level)!.short} · ${batchName ?? "all batches"}`;
     context = levelContext(resolved, rows, label);

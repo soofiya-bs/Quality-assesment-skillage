@@ -22,6 +22,8 @@ type Base = {
   label: string;
   hint?: string;
   required?: boolean;
+  /** Only for batches of these departments. Missing or empty = every department. */
+  departments?: string[];
   /** Only shown (and only accepted) when another single-choice answer matches. */
   showIf?: { q: string; equals?: string; notEquals?: string };
 };
@@ -73,7 +75,13 @@ export type MatrixQ = Base & {
   skipLabel?: string;
 };
 
-export type TextQ = Base & { type: "text"; lines?: number; maxLength?: number };
+export type TextQ = Base & {
+  type: "text";
+  lines?: number;
+  maxLength?: number;
+  /** Fewest characters a written answer must have (set by the admin). */
+  minLength?: number;
+};
 
 /** A short numbered list of names. Answer: string[] */
 export type NamesQ = Base & { type: "names"; count: number; source?: "faculty"; itemLabel?: string };
@@ -86,7 +94,14 @@ export type Section = { title: string; questions: Question[] };
 
 export type Level = { id: LevelId; title: string; short: string; sections: Section[] };
 
-export type FormSettings = { subjects: string[]; faculty: string[]; activities: string[]; finalActivities: string[] };
+export type FormSettings = {
+  subjects: string[];
+  faculty: string[];
+  activities: string[];
+  finalActivities: string[];
+  /** Levels the admin has edited. A missing level uses the paper form. */
+  forms?: Partial<Record<LevelId, Level>>;
+};
 
 /** A question whose dynamic rows have been filled in from settings. */
 export type ResolvedQuestion =

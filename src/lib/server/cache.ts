@@ -26,7 +26,7 @@ const SAFETY_NET = 600; // seconds
  * Bump when the shape of a cached value changes. Vercel keeps this cache across deploys, so an
  * old entry would otherwise be served to the new code.
  */
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 
 export const cachedOpenBatches = unstable_cache(async () => openBatches(await getDb()), [`open-batches-${CACHE_VERSION}`], {
   tags: [BATCHES_TAG],
