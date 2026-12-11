@@ -5,7 +5,7 @@
  * explains them instead of calculating them.
  */
 import { analyse, type Analysis, type Row } from "../analysis";
-import { getLevel } from "../form/levels";
+import type { LevelName } from "../form/levels";
 import type { LevelId, ResolvedLevel } from "../form/types";
 import { OTHER_SUFFIX } from "../form/validate";
 import { themeSources, type GroupStat, type OverallAnalysis } from "../overall";
@@ -79,7 +79,7 @@ function levelComments(level: ResolvedLevel, rows: (Row & { level?: LevelId })[]
     for (const q of s.questions) {
       const tag = q.no ? `Q${q.no}` : clip(q.label, 40);
       for (const r of rows) {
-        const where = [withLevel ? getLevel(level.id).short.replace(" Level", "") : "", withBatch ? r.batch : ""].filter(Boolean).join(", ");
+        const where = [withLevel ? level.short.replace(" Level", "") : "", withBatch ? r.batch : ""].filter(Boolean).join(", ");
         const prefix = `[${tag}${where ? ` · ${where}` : ""}] `;
         if (q.type === "text" && typeof r.answers[q.id] === "string") items.push(prefix + r.answers[q.id]);
         if ("other" in q && q.other && typeof r.answers[q.id + OTHER_SUFFIX] === "string") items.push(prefix + "Other: " + r.answers[q.id + OTHER_SUFFIX]);
@@ -110,10 +110,10 @@ export function levelContext(level: ResolvedLevel, rows: Row[], scopeLabel: stri
   ].join("\n");
 }
 
-function group(g: GroupStat): string {
+function group(g: GroupStat, levels: LevelName[]): string {
   const lv = Object.entries(g.byLevel)
     .filter(([, v]) => v.n)
-    .map(([l, v]) => `${getLevel(l as LevelId).short.replace(" Level", "")} ${f(v.score)} (n=${v.n})`)
+    .map(([l, v]) => `${(levels.find((x) => x.id === l)?.short ?? l).replace(" Level", "")} ${f(v.score)} (n=${v.n})`)
     .join(", ");
   const th = g.themes.filter((t) => t.score !== null).map((t) => `${t.name} ${f(t.score)}`).join("; ");
   const rec = g.recommend.pct !== null ? ` Would recommend Skillage: ${g.recommend.pct}% (${g.recommend.yes}/${g.recommend.answered}).` : "";
@@ -133,13 +133,13 @@ export function overallContext(
     ...o.highlights.map((h) => `- ${h}`),
     "",
     "Whole academy:",
-    `- ${group(o.whole)}`,
+    `- ${group(o.whole, o.levels)}`,
     "",
     "Departments:",
-    ...o.departments.map((d) => `- ${group(d)}${d.batches !== undefined ? ` Batches: ${d.batches}.` : ""}`),
+    ...o.departments.map((d) => `- ${group(d, o.levels)}${d.batches !== undefined ? ` Batches: ${d.batches}.` : ""}`),
     "",
     "Batches:",
-    ...o.batches.map((b) => `- ${group(b)}`),
+    ...o.batches.map((b) => `- ${group(b, o.levels)}`),
     ...(o.faculty.length ? ["", `Faculty ratings across Progress and Development (average /5): ${o.faculty.map((x) => `${x.name} ${f(x.avg)} (${x.ratings} ratings)`).join("; ")}.`] : []),
     "",
     "Which questions make up each theme:",

@@ -50,7 +50,9 @@ npm run dev
 
 ## Using it
 
-1. **Questions:** pick a level, then click any question to edit it. You can:
+1. **Questions:** pick a level. At the top you can rename it: the **title** is the heading students see, the
+   **short name** is used in tabs, the level picker, Excel and the analysis. Then click any question to edit it.
+   You can:
    - change the question or its help text, its answer choices, or the rows of a rating table
    - tick **Required** (untick it for an optional question)
    - for a written answer, tick **Minimum characters** and set the number (students see a counter)

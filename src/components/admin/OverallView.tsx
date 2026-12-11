@@ -1,4 +1,4 @@
-import { LEVELS } from "@/lib/form/levels";
+import type { LevelName } from "@/lib/form/levels";
 import { THEMES, themeSources, type GroupStat, type OverallAnalysis } from "@/lib/overall";
 
 const fmt = (n: number | null | undefined) => (n == null ? "–" : n.toFixed(2).replace(/\.?0+$/, ""));
@@ -15,7 +15,7 @@ function Bar({ value, label }: { value: number | null; label: string }) {
   );
 }
 
-function ScoreTable({ groups, first, showDept }: { groups: GroupStat[]; first: string; showDept?: boolean }) {
+function ScoreTable({ groups, first, showDept, levels }: { groups: GroupStat[]; first: string; showDept?: boolean; levels: LevelName[] }) {
   return (
     <div className="table-scroll">
       <table className="mini heat">
@@ -24,7 +24,7 @@ function ScoreTable({ groups, first, showDept }: { groups: GroupStat[]; first: s
             <th>{first}</th>
             {showDept && <th>Department</th>}
             <th className="num">Responses</th>
-            {LEVELS.map((l) => (
+            {levels.map((l) => (
               <th key={l.id} className="num">
                 {l.short.replace(" Level", "")}
               </th>
@@ -44,7 +44,7 @@ function ScoreTable({ groups, first, showDept }: { groups: GroupStat[]; first: s
               </td>
               {showDept && <td className="small">{g.department}</td>}
               <td className="num">{g.responses}</td>
-              {LEVELS.map((l) => {
+              {levels.map((l) => {
                 const c = g.byLevel[l.id];
                 return (
                   <td key={l.id} className={`num ${heat(c.score)}`} title={`${c.n} response${c.n === 1 ? "" : "s"}`}>
@@ -100,6 +100,7 @@ function ThemeTable({ groups, first }: { groups: GroupStat[]; first: string }) {
 }
 
 export function OverallView({ data }: { data: OverallAnalysis }) {
+  const levels = data.levels;
   const w = data.whole;
   return (
     <section className="analysis">
@@ -124,7 +125,7 @@ export function OverallView({ data }: { data: OverallAnalysis }) {
           <span className="tile-label">Responses</span>
           <span className="tile-value">{w.responses}</span>
           <span className="tile-note">
-            {LEVELS.map((l) => `${l.short.replace(" Level", "")} ${w.byLevel[l.id].n}`).join(" · ")}
+            {levels.map((l) => `${l.short.replace(" Level", "")} ${w.byLevel[l.id].n}`).join(" · ")}
           </span>
         </div>
         <div className="tile card">
@@ -165,7 +166,7 @@ export function OverallView({ data }: { data: OverallAnalysis }) {
           <h3>Whole Skillage · by level</h3>
           <table className="mini">
             <tbody>
-              {LEVELS.map((l) => (
+              {levels.map((l) => (
                 <tr key={l.id}>
                   <td>{l.short}</td>
                   <td className="w-bar">
@@ -181,14 +182,14 @@ export function OverallView({ data }: { data: OverallAnalysis }) {
 
       <div className="card pad">
         <h3>By department</h3>
-        <ScoreTable groups={data.departments} first="Department" />
+        <ScoreTable levels={data.levels} groups={data.departments} first="Department" />
         <h3 className="sub-h">Departments by theme</h3>
         <ThemeTable groups={data.departments} first="Department" />
       </div>
 
       <div className="card pad">
         <h3>By batch</h3>
-        <ScoreTable groups={data.batches} first="Batch" showDept />
+        <ScoreTable levels={data.levels} groups={data.batches} first="Batch" showDept />
         <h3 className="sub-h">Batches by theme</h3>
         <ThemeTable groups={data.batches} first="Batch" />
       </div>

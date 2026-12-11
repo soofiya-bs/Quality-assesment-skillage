@@ -47,12 +47,17 @@ export function FormEditor({
   const router = useRouter();
   const initial = useMemo<EditSection[]>(() => structuredClone(level.sections) as EditSection[], [level]);
   const [sections, setSections] = useState<EditSection[]>(initial);
+  const [names, setNames] = useState({ title: level.title, short: level.short });
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const dirty = JSON.stringify(sections) !== JSON.stringify(initial);
+  const dirty =
+    JSON.stringify(sections) !== JSON.stringify(initial) || names.title !== level.title || names.short !== level.short;
 
-  useEffect(() => setSections(initial), [initial]);
+  useEffect(() => {
+    setSections(initial);
+    setNames({ title: level.title, short: level.short });
+  }, [initial, level]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -130,6 +135,10 @@ export function FormEditor({
   };
 
   async function save() {
+    if (!names.title.trim() || !names.short.trim()) {
+      setMsg({ ok: false, text: "The level needs a title and a short name." });
+      return;
+    }
     const empty = all.find((q) => !q.label.trim());
     if (empty) {
       setOpen(new Set(open).add(empty.id));
@@ -137,7 +146,7 @@ export function FormEditor({
       return;
     }
     setBusy(true);
-    const res = await api("PUT", `/api/admin/forms/${level.id}`, { sections });
+    const res = await api("PUT", `/api/admin/forms/${level.id}`, { ...names, sections });
     setBusy(false);
     setMsg(res.ok ? { ok: true, text: "Saved. Students see the new questions straight away." } : { ok: false, text: res.error ?? "Could not save." });
     if (res.ok) router.refresh();
@@ -172,7 +181,14 @@ export function FormEditor({
             {open.size ? "Close all" : "Open all"}
           </button>
           {dirty && (
-            <button className="btn btn-ghost btn-sm" onClick={() => change(initial)} disabled={busy}>
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                change(initial);
+                setNames({ title: level.title, short: level.short });
+              }}
+              disabled={busy}
+            >
               Undo changes
             </button>
           )}
@@ -180,6 +196,33 @@ export function FormEditor({
             Save
           </button>
         </span>
+      </div>
+
+      <div className="card pad fe-names">
+        <label className="fe-field">
+          <span>Level title (the heading students see on the form)</span>
+          <input
+            type="text"
+            maxLength={120}
+            value={names.title}
+            onChange={(e) => {
+              setNames({ ...names, title: e.target.value });
+              setMsg(null);
+            }}
+          />
+        </label>
+        <label className="fe-field">
+          <span>Short name (tabs, level picker, Excel and analysis)</span>
+          <input
+            type="text"
+            maxLength={40}
+            value={names.short}
+            onChange={(e) => {
+              setNames({ ...names, short: e.target.value });
+              setMsg(null);
+            }}
+          />
+        </label>
       </div>
 
       {sections.map((s, si) => (

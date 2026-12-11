@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FormEditor } from "@/components/admin/FormEditor";
 import { getDb } from "@/lib/db";
 import { DEPARTMENT_PREFIXES, OTHER_DEPARTMENT } from "@/lib/departments";
-import { currentLevel, LEVELS } from "@/lib/form/levels";
+import { currentLevel, levelNames } from "@/lib/form/levels";
 import { isLevelId, type LevelId } from "@/lib/form/types";
 import { listBatches } from "@/lib/server/admin-data";
 import { requireAdmin } from "@/lib/server/auth";
@@ -28,14 +28,14 @@ export default async function QuestionsPage({ searchParams }: Props) {
         <div>
           <h1>Questions</h1>
           <p className="muted">
-            Edit, add, reorder and delete questions for each level. Make a question required, set a minimum number of
+            Rename each level, and edit, add, reorder and delete its questions. Make a question required, set a minimum number of
             characters for a written answer, or show it to one department only. Changes reach students straight away
             after you press Save. Answers already collected are never changed.
           </p>
         </div>
       </div>
       <div className="tabs">
-        {LEVELS.map((l) => (
+        {levelNames(settings).map((l) => (
           <Link key={l.id} href={`/admin/questions?level=${l.id}`} className={l.id === levelId ? "active" : ""}>
             {l.short}
             {settings.forms?.[l.id] ? " •" : ""}

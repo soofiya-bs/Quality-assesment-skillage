@@ -21,7 +21,7 @@ import { ask, buildScope, cleanHistory, savedSummary, summarise } from "../src/l
 import { AiError } from "../src/lib/ai/openai";
 import { buildLevel } from "../src/lib/form/edit";
 import { saveForm, getSettings, resetForm } from "../src/lib/server/settings";
-import { getLevel } from "../src/lib/form/levels";
+import { getLevel, levelNames } from "../src/lib/form/levels";
 import { demoAnswer, demoStats, demoSummary, sampleRows } from "../src/lib/ai/demo";
 
 const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS, activities: DEFAULT_ACTIVITIES, finalActivities: DEFAULT_FINAL_ACTIVITIES };
@@ -524,6 +524,22 @@ describe("submitting and analysing (database)", () => {
     assert.equal((await getSettings(db)).forms?.initial, undefined);
     await updateBatch(db, b.id, { openLevels: [] });
     await updateBatch(db, d.id, { openLevels: [] });
+  });
+
+  it("lets the admin rename a level", async () => {
+    const paper = getLevel("final");
+    assert.equal(typeof buildLevel({ title: " ", sections: paper.sections }, paper, paper), "string", "title can't be blank");
+    const level = buildLevel({ title: "Course Completion Feedback", short: "Completion", sections: paper.sections }, paper, paper);
+    assert.ok(typeof level !== "string");
+    const db = await getDb();
+    await saveForm(db, level);
+    const s2 = await getSettings(db);
+    assert.equal(resolveLevel("final", s2).title, "Course Completion Feedback");
+    assert.equal(levelNames(s2).find((l) => l.id === "final")?.short, "Completion");
+    const o = analyseOverall([], [], levelNames(s2));
+    assert.equal(o.levels.at(-1)?.short, "Completion");
+    await resetForm(db, "final");
+    assert.equal(levelNames(await getSettings(db)).find((l) => l.id === "final")?.short, "Final Level");
   });
 
   it("does not delete a batch that has feedback", async () => {

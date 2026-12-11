@@ -1,7 +1,8 @@
 import { requireAdmin } from "@/lib/server/auth";
 import { BatchManager } from "@/components/admin/BatchManager";
 import { getDb } from "@/lib/db";
-import { LEVELS } from "@/lib/form/levels";
+import { levelNames } from "@/lib/form/levels";
+import { getSettings } from "@/lib/server/settings";
 import { listBatches } from "@/lib/server/admin-data";
 
 export default async function BatchesPage() {
@@ -9,7 +10,7 @@ export default async function BatchesPage() {
   // so a layout-only check would still let the page's data into the response.
   await requireAdmin();
   const batches = await listBatches(await getDb());
-  const levels = LEVELS.map((l) => ({ id: l.id, short: l.short }));
+  const levels = levelNames(await getSettings(await getDb())).map((l) => ({ id: l.id, short: l.short }));
   return (
     <>
       <div className="page-head">

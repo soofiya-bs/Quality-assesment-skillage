@@ -3,7 +3,7 @@
  * the whole academy. Every rating question belongs to one theme, so different
  * levels (which ask different questions) can be compared on the same footing.
  */
-import { getLevel, gridColumns, LEVELS } from "./form/levels";
+import { gridColumns, levelNames, LEVELS, type LevelName } from "./form/levels";
 import type { Answers, LevelId, Question } from "./form/types";
 import { LEVEL_IDS } from "./form/types";
 
@@ -125,9 +125,15 @@ export type OverallAnalysis = {
   batches: GroupStat[];
   faculty: { name: string; avg: number; ratings: number }[];
   highlights: string[];
+  /** Level names to show (the admin can rename levels). */
+  levels: LevelName[];
 };
 
-export function analyseOverall(rows: OverallRow[], allBatches: { name: string; department: string }[] = []): OverallAnalysis {
+export function analyseOverall(
+  rows: OverallRow[],
+  allBatches: { name: string; department: string }[] = [],
+  levels: LevelName[] = levelNames(),
+): OverallAnalysis {
   const whole = groupStat("Whole Skillage", rows);
 
   const deptNames = [...new Set([...allBatches.map((b) => b.department), ...rows.map((r) => r.department)])].sort();
@@ -163,10 +169,10 @@ export function analyseOverall(rows: OverallRow[], allBatches: { name: string; d
     .map(([name, xs]) => ({ name, avg: round(mean(xs)!), ratings: xs.length }))
     .sort((a, b) => b.avg - a.avg);
 
-  return { whole, departments, batches, faculty, highlights: highlights(whole, departments, batches) };
+  return { whole, departments, batches, faculty, highlights: highlights(whole, departments, batches, levels), levels };
 }
 
-function highlights(whole: GroupStat, departments: GroupStat[], batches: GroupStat[]): string[] {
+function highlights(whole: GroupStat, departments: GroupStat[], batches: GroupStat[], levels: LevelName[]): string[] {
   const out: string[] = [];
   if (!whole.responses) return out;
   out.push(
@@ -181,7 +187,7 @@ function highlights(whole: GroupStat, departments: GroupStat[], batches: GroupSt
   if (lv.length >= 2) {
     const first = whole.byLevel[lv[0]].score!;
     const last = whole.byLevel[lv[lv.length - 1]].score!;
-    const name = (l: LevelId) => getLevel(l).short;
+    const name = (l: LevelId) => levels.find((x) => x.id === l)?.short ?? l;
     const diff = round(last - first);
     out.push(
       diff === 0

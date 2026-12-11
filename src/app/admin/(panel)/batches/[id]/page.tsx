@@ -7,7 +7,7 @@ import { BatchListEditor } from "@/components/admin/SettingsForms";
 import { getSettings } from "@/lib/server/settings";
 import { getDb } from "@/lib/db";
 import { batches } from "@/lib/db/schema";
-import { LEVELS } from "@/lib/form/levels";
+import { levelNames } from "@/lib/form/levels";
 import { isLevelId } from "@/lib/form/types";
 import { completionList } from "@/lib/server/admin-data";
 
@@ -77,7 +77,7 @@ export default async function CompletionPage({ params, searchParams }: Props) {
         never linked to the answers.
       </p>
       <div className="tabs">
-        {LEVELS.map((l) => (
+        {levelNames(defaults).map((l) => (
           <Link key={l.id} href={`/admin/batches/${id}?level=${l.id}`} className={l.id === level ? "active" : ""}>
             {l.short}
           </Link>

@@ -1,5 +1,5 @@
 import { THEMES, themeSources, type GroupStat, type OverallAnalysis } from "./overall";
-import { LEVELS } from "./form/levels";
+import type { LevelName } from "./form/levels";
 import ExcelJS from "exceljs";
 import { analyse, sheetColumns, type Analysis, type Row } from "./analysis";
 import type { ResolvedLevel } from "./form/types";
@@ -176,13 +176,13 @@ export async function buildWorkbook(level: ResolvedLevel, rows: Row[]): Promise<
 // ───────────────────────── Overall (all levels) ─────────────────────────
 
 
-function groupSheet(wb: ExcelJS.Workbook, name: string, groups: GroupStat[], first: string, withDept: boolean) {
+function groupSheet(wb: ExcelJS.Workbook, name: string, groups: GroupStat[], first: string, withDept: boolean, levels: LevelName[]) {
   const ws = wb.addWorksheet(name, { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
   const head = [
     first,
     ...(withDept ? ["Department"] : []),
     "Responses",
-    ...LEVELS.map((l) => `${l.short} /5`),
+    ...levels.map((l) => `${l.short} /5`),
     "Overall /5",
     ...THEMES.map((t) => `${t.name} /5`),
     "Strongest theme",
@@ -199,7 +199,7 @@ function groupSheet(wb: ExcelJS.Workbook, name: string, groups: GroupStat[], fir
       g.name,
       ...(withDept ? [g.department ?? ""] : []),
       g.responses,
-      ...LEVELS.map((l) => g.byLevel[l.id].score ?? ""),
+      ...levels.map((l) => g.byLevel[l.id].score ?? ""),
       g.overall ?? "",
       ...g.themes.map((t) => t.score ?? ""),
       g.strongest ?? "",
@@ -212,7 +212,7 @@ function groupSheet(wb: ExcelJS.Workbook, name: string, groups: GroupStat[], fir
   for (let i = withDept ? 3 : 2; i <= head.length; i++) ws.getColumn(i).width = 15;
   // Colour scale on every score column (red → green).
   const firstScore = withDept ? 4 : 3;
-  const lastScore = firstScore + LEVELS.length + THEMES.length;
+  const lastScore = firstScore + levels.length + THEMES.length;
   if (groups.length) {
     for (let c = firstScore; c <= lastScore; c++) {
       const col = ws.getColumn(c).letter;
@@ -249,7 +249,7 @@ export async function buildOverallWorkbook(data: OverallAnalysis): Promise<Buffe
   ws.addRow([]);
   ws.addRow(["Whole Skillage score /5", data.whole.overall ?? "–"]).font = { bold: true };
   ws.addRow(["Responses", data.whole.responses]);
-  for (const l of LEVELS) ws.addRow([`  ${l.short}: score /5 (responses ${data.whole.byLevel[l.id].n})`, data.whole.byLevel[l.id].score ?? "–"]);
+  for (const l of data.levels) ws.addRow([`  ${l.short}: score /5 (responses ${data.whole.byLevel[l.id].n})`, data.whole.byLevel[l.id].score ?? "–"]);
   ws.addRow(["Would recommend Skillage (Final Level) %", data.whole.recommend.pct ?? "–"]);
   ws.addRow([]);
   ws.addRow(["By theme"]).font = { bold: true, size: 13, color: { argb: NAVY } };
@@ -266,7 +266,7 @@ export async function buildOverallWorkbook(data: OverallAnalysis): Promise<Buffe
   ws.addRow(["Which questions make up each theme"]).font = { bold: true };
   for (const t of themeSources()) ws.addRow([`${t.name}: ${t.sources.join("; ")}`]).alignment = { wrapText: true };
 
-  groupSheet(wb, "By department", data.departments, "Department", false);
-  groupSheet(wb, "By batch", data.batches, "Batch", true);
+  groupSheet(wb, "By department", data.departments, "Department", false, data.levels);
+  groupSheet(wb, "By batch", data.batches, "Batch", true, data.levels);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

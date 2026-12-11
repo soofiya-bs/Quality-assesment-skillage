@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { getLevel, resolveLevel, settingsForBatch } from "@/lib/form/levels";
+import { levelNames, resolveLevel, settingsForBatch } from "@/lib/form/levels";
 import { isLevelId } from "@/lib/form/types";
 import { cachedOpenBatch, cachedSettings } from "@/lib/server/cache";
 import { checkName, submittedLevels } from "@/lib/server/feedback";
@@ -27,7 +27,8 @@ export async function POST(req: Request) {
   const done = await submittedLevels(await getDb(), batch.id, who.key);
 
   if (body.level === undefined) {
-    const levels = batch.levels.map((id) => ({ id, short: getLevel(id).short, done: done.includes(id) }));
+    const names = levelNames(await cachedSettings());
+    const levels = batch.levels.map((id) => ({ id, short: names.find((n) => n.id === id)!.short, done: done.includes(id) }));
     if (levels.every((l) => l.done)) {
       return fail("You have already submitted feedback for every open level. Thank you!", 409, { already: true });
     }

@@ -7,11 +7,11 @@ import { OverallView } from "@/components/admin/OverallView";
 import { Sheet } from "@/components/admin/Sheet";
 import { analyse, sheetColumns } from "@/lib/analysis";
 import { getDb } from "@/lib/db";
-import { LEVELS, resolveLevel } from "@/lib/form/levels";
+import { levelNames, resolveLevel } from "@/lib/form/levels";
 import { isLevelId, type LevelId } from "@/lib/form/types";
 import { analyseOverall } from "@/lib/overall";
 import { listAllResponses, listBatches, listResponses } from "@/lib/server/admin-data";
-import { viewSettings } from "@/lib/server/settings";
+import { getSettings, viewSettings } from "@/lib/server/settings";
 import { aiConfigured } from "@/lib/ai/openai";
 import { buildScope, savedSummary } from "@/lib/server/ai";
 
@@ -25,7 +25,8 @@ export default async function ResponsesPage({ searchParams }: Props) {
   const levelId: LevelId | "all" = sp.level === "all" ? "all" : isLevelId(sp.level) ? sp.level : "initial";
   const batchId = Number(sp.batch) || undefined;
   const db = await getDb();
-  const batches = await listBatches(db);
+  const [batches, saved] = await Promise.all([listBatches(db), getSettings(db)]);
+  const names = levelNames(saved);
   const ai = await aiProps(db, levelId, batchId);
 
   const qs = (l: string) => `/admin/responses?level=${l}${batchId && l !== "all" ? `&batch=${batchId}` : ""}`;
@@ -33,7 +34,7 @@ export default async function ResponsesPage({ searchParams }: Props) {
 
   const tabs = (
     <div className="tabs">
-      {LEVELS.map((l) => (
+      {names.map((l) => (
         <Link key={l.id} href={qs(l.id)} className={l.id === levelId ? "active" : ""}>
           {l.short}
         </Link>
@@ -63,6 +64,7 @@ export default async function ResponsesPage({ searchParams }: Props) {
     const overall = analyseOverall(
       await listAllResponses(db),
       batches.map((b) => ({ name: b.name, department: b.department })),
+      names,
     );
     return (
       <>

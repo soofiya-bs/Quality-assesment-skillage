@@ -159,6 +159,9 @@ export function buildLevel(raw: unknown, current: Level, paper: Level): Level | 
     sections.push({ title, questions });
   }
   if (total === 0) return "A level needs at least one question.";
+  const levelTitle = raw.title === undefined ? current.title : text(raw.title, 120);
+  const short = raw.short === undefined ? current.short : text(raw.short, 40);
+  if (!levelTitle || !short) return "The level needs a title and a short name.";
   if (total > MAX_QUESTIONS) return `A level can have at most ${MAX_QUESTIONS} questions.`;
 
   // Number the questions in each section again (follow-up and unnumbered questions stay unnumbered).
@@ -166,5 +169,5 @@ export function buildLevel(raw: unknown, current: Level, paper: Level): Level | 
     let n = 0;
     for (const q of s.questions) if (q.no) q.no = String(++n);
   }
-  return { ...current, sections };
+  return { ...current, title: levelTitle, short, sections };
 }

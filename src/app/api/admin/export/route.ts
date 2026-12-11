@@ -1,11 +1,11 @@
 import { getDb } from "@/lib/db";
 import { buildOverallWorkbook, buildWorkbook } from "@/lib/excel";
 import { analyseOverall } from "@/lib/overall";
-import { resolveLevel } from "@/lib/form/levels";
+import { levelNames, resolveLevel } from "@/lib/form/levels";
 import { isLevelId } from "@/lib/form/types";
 import { listAllResponses, listBatches, listResponses } from "@/lib/server/admin-data";
 import { adminGuard, fail } from "@/lib/server/http";
-import { viewSettings } from "@/lib/server/settings";
+import { getSettings, viewSettings } from "@/lib/server/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,11 @@ export async function GET(req: Request) {
   if (levelId === "all") {
     const db = await getDb();
     const batches = await listBatches(db);
-    const data = analyseOverall(await listAllResponses(db), batches.map((b) => ({ name: b.name, department: b.department })));
+    const data = analyseOverall(
+      await listAllResponses(db),
+      batches.map((b) => ({ name: b.name, department: b.department })),
+      levelNames(await getSettings(db)),
+    );
     const buf = await buildOverallWorkbook(data);
     return new Response(new Uint8Array(buf), {
       headers: {

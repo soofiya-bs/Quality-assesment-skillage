@@ -938,6 +938,16 @@ export function currentLevel(id: LevelId, settings: Pick<FormSettings, "forms">)
   return settings.forms?.[id] ?? getLevel(id);
 }
 
+export type LevelName = { id: LevelId; title: string; short: string };
+
+/** Each level's title and short name, as the admin has set them (the paper's otherwise). */
+export function levelNames(settings?: Pick<FormSettings, "forms">): LevelName[] {
+  return LEVELS.map((l) => {
+    const c = settings?.forms?.[l.id] ?? l;
+    return { id: l.id, title: c.title, short: c.short };
+  });
+}
+
 /** Does this question apply to a batch of this department? (No department given = show everything.) */
 export function forDepartment(q: { departments?: string[] }, department?: string | null): boolean {
   if (!department || !q.departments?.length) return true;

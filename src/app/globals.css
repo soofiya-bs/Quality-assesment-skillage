@@ -61,7 +61,7 @@ a { color: var(--green-dark); }
 .btn-ghost:hover:not(:disabled) { background: #f6f3ea; }
 .btn-danger { background: transparent; color: var(--danger); border: 1px solid #f3c9b4; }
 .btn-danger:hover:not(:disabled) { background: var(--danger-soft); }
-.btn-sm { padding: 7px 12px; font-size: 14px; border-radius: 10px; }
+.btn-sm { padding: 7px 12px; font-size: 14px; border-radius: 10px; white-space: nowrap; }
 .btn-block { width: 100%; }
 .field { display: grid; gap: 6px; margin-bottom: 16px; }
 .field > span { font-weight: 600; font-size: 14px; color: var(--ink-2); }
@@ -444,3 +444,5 @@ details.card[open] summary { margin-bottom: 10px; }
 .fe-deps legend { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; padding: 0; }
 .fe-add { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .fe-foot { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+.fe-names { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+@media (max-width: 700px) { .fe-names { grid-template-columns: 1fr; } }
