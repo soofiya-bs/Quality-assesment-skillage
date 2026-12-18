@@ -56,7 +56,7 @@ npm run dev
    - change the question or its help text, its answer choices, or the rows of a rating table
    - tick **Required** (untick it for an optional question)
    - for a written answer, tick **Minimum characters** and set the number (students see a counter)
-   - under **Who sees it**, choose a department (for example "Digital Marketing only"). Batches of other
+   - under **Who sees it**, choose a department (for example "AI Integrated Digital Marketing only"). Batches of other
      departments don't get that question. Leave **All departments** ticked for everyone.
    - move questions and sections with ↑ ↓, delete them with ✕, and add new ones at the end of each section
      (written answer, one choice, several choices, rating, rating table)
@@ -126,7 +126,7 @@ spending limit in your OpenAI account.
 ### Departments
 
 A batch's department is filled in from its name: `BAHM-…` → Business Administration and Hospital Management, `DM-…` →
-Digital Marketing, anything else → Other. Click the department on the Batches page to change it. To add a new prefix,
+AI Integrated Digital Marketing, anything else → Other. Click the department on the Batches page to change it. To add a new prefix,
 edit `src/lib/departments.ts`.
 
 ## Choices made from the paper form

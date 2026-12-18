@@ -13,7 +13,7 @@ import { analyseOverall, type OverallAnalysis, type OverallRow } from "../overal
 const SAMPLE_BATCHES = [
   { name: "Sample BAHM-A", department: "Business Administration and Hospital Management", mood: 0.6, size: 14 },
   { name: "Sample BAHM-B", department: "Business Administration and Hospital Management", mood: 0, size: 12 },
-  { name: "Sample DM-A", department: "Digital Marketing", mood: -0.6, size: 10 },
+  { name: "Sample DM-A", department: "AI Integrated Digital Marketing", mood: -0.6, size: 10 },
 ];
 const SAMPLE_PEOPLE = ["Ms. Anjali (sample)", "Mr. Rahul (sample)", "Ms. Neha (sample)"];
 

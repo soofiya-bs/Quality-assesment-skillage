@@ -37,7 +37,7 @@ export const batches = pgTable("batches", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   nameKey: text("name_key").notNull().unique(),
-  /** e.g. "Digital Marketing". Filled in from the batch name, editable by the admin. */
+  /** e.g. "AI Integrated Digital Marketing". Filled in from the batch name, editable by the admin. */
   department: text("department"),
   /** Old single-level setting, kept only so existing data migrates. Not used any more. */
   openLevel: text("open_level"),

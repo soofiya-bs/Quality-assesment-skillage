@@ -107,7 +107,7 @@ describe("overall analysis rules", () => {
   it("works out departments from batch names", () => {
     assert.equal(inferDepartment("BAHM-14"), "Business Administration and Hospital Management");
     assert.equal(inferDepartment("bahm 17"), "Business Administration and Hospital Management");
-    assert.equal(inferDepartment("DM-16"), "Digital Marketing");
+    assert.equal(inferDepartment("DM-16"), "AI Integrated Digital Marketing");
     assert.equal(inferDepartment("XYZ-1"), "Other");
   });
 
@@ -339,17 +339,17 @@ describe("submitting and analysing (database)", () => {
       assert.ok(r.ok);
     }
     const batches = await listBatches(db);
-    assert.equal(batches.find((b) => b.name === "DM-13")?.department, "Digital Marketing");
+    assert.equal(batches.find((b) => b.name === "DM-13")?.department, "AI Integrated Digital Marketing");
     const o = analyseOverall(await listAllResponses(db), batches.map((b) => ({ name: b.name, department: b.department })));
     assert.equal(o.whole.responses, 66);
     assert.equal(o.whole.byLevel.final.n, 61);
     assert.equal(o.whole.byLevel.progress.n, 5);
-    const dmStat = o.departments.find((d) => d.name === "Digital Marketing");
+    const dmStat = o.departments.find((d) => d.name === "AI Integrated Digital Marketing");
     assert.ok(dmStat && dmStat.responses === 5);
     // Classroom is rated only on the 1–5 grid, where every answer was 2.
     assert.equal(dmStat.themes.find((t) => t.name === "Classroom & facilities")?.score, 2);
     assert.ok(dmStat.overall !== null && dmStat.overall > 1 && dmStat.overall < 5);
-    assert.equal(o.batches.find((b) => b.name === "DM-13")?.department, "Digital Marketing");
+    assert.equal(o.batches.find((b) => b.name === "DM-13")?.department, "AI Integrated Digital Marketing");
     assert.ok(o.faculty.length === 13, "faculty ranking comes from the Progress table");
     assert.ok(o.highlights.some((h) => h.startsWith("Across all levels")));
     const buf = await buildOverallWorkbook(o);
@@ -467,7 +467,7 @@ describe("submitting and analysing (database)", () => {
     sections[0].questions[0].required = false;
     sections[0].questions[0].label = "Edited label";
     sections.at(-2)!.questions.push(
-      { id: "c_dmonly1", kind: "text", label: "Which tool do you use most for SEO?", required: true, minLength: 15, departments: ["Digital Marketing"] },
+      { id: "c_dmonly1", kind: "text", label: "Which tool do you use most for SEO?", required: true, minLength: 15, departments: ["AI Integrated Digital Marketing"] },
       { id: "c_allrate", kind: "rating", label: "Rate the canteen", required: false },
     );
     // Reorder sections: last first.
@@ -483,14 +483,14 @@ describe("submitting and analysing (database)", () => {
     assert.equal(q(removed.id as string), undefined);
     assert.equal(level.sections[0].title, paper.sections.at(-1)!.title);
     const dm = q("c_dmonly1");
-    assert.ok(dm?.type === "text" && dm.minLength === 15 && dm.departments?.join() === "Digital Marketing");
+    assert.ok(dm?.type === "text" && dm.minLength === 15 && dm.departments?.join() === "AI Integrated Digital Marketing");
     const rate = q("c_allrate");
     assert.ok(rate?.type === "single" && rate.scores?.length === 5 && rate.required === false);
 
     const db = await getDb();
     await saveForm(db, level);
     const s2 = await getSettings(db);
-    const forDm = resolveLevel("initial", s2, "Digital Marketing");
+    const forDm = resolveLevel("initial", s2, "AI Integrated Digital Marketing");
     const forBa = resolveLevel("initial", s2, "Business Administration and Hospital Management");
     const ids = (l: ResolvedLevel) => allQuestions(l).map((x) => x.id);
     assert.ok(ids(forDm).includes("c_dmonly1") && !ids(forBa).includes("c_dmonly1"), "DM-only question only for DM");
@@ -556,7 +556,7 @@ describe("submitting and analysing (database)", () => {
     assert.ok(typeof v1 !== "string");
     await saveForm(db, v1);
     let s2 = await getSettings(db);
-    const form = resolveLevel("development", s2, "Digital Marketing");
+    const form = resolveLevel("development", s2, "AI Integrated Digital Marketing");
     const answers = fill(form);
     assert.deepEqual(await submitFeedback(db, { batchId: d.id, level: "development", name: "Ravi", answers }, "2026-12-18"), { ok: true });
 
@@ -573,13 +573,13 @@ describe("submitting and analysing (database)", () => {
     s2 = await getSettings(db);
 
     // DM students now have no Development questions: the level is not offered and can't be submitted.
-    assert.equal(resolveLevel("development", s2, "Digital Marketing").sections.length, 0);
+    assert.equal(resolveLevel("development", s2, "AI Integrated Digital Marketing").sections.length, 0);
     const blocked = await submitFeedback(db, { batchId: d.id, level: "development", name: "Meera", answers }, "2026-12-18");
     assert.ok(!blocked.ok);
 
     // The DM batch's earlier answers still show in full: BAHM-only questions and the removed question.
     const rows = await listResponses(db, "development", d.id);
-    const seen = viewLevel("development", s2, "Digital Marketing", rows);
+    const seen = viewLevel("development", s2, "AI Integrated Digital Marketing", rows);
     const ids = allQuestions(seen).map((q) => q.id);
     for (const id of Object.keys(answers)) if (!id.includes("__")) assert.ok(ids.includes(id), `answer to ${id} still shown`);
     assert.equal(seen.sections.at(-1)?.title, "Removed questions (earlier answers)");
@@ -592,6 +592,26 @@ describe("submitting and analysing (database)", () => {
     assert.ok(allQuestions(viewLevel("development", await getSettings(db), null, rows)).some((q) => q.id === "c_common1"));
     await resetForm(db, "development");
     await updateBatch(db, d.id, { openLevels: [] });
+  });
+
+  it("renames the old Digital Marketing department in stored batches and questions", async () => {
+    const db = await getDb();
+    const b = await createBatch(db, "DM-66");
+    assert.ok("id" in b);
+    await updateBatch(db, b.id, { department: "Digital Marketing" });
+    const paper = getLevel("initial");
+    const old = structuredClone(paper);
+    old.sections[0].questions[0].departments = ["Digital Marketing"];
+    old.retired = [{ ...paper.sections[0].questions[1], id: "c_oldq1", departments: ["Digital Marketing", "Business Administration and Hospital Management"] }];
+    await saveForm(db, old);
+
+    await migrateDb();
+    assert.equal((await listBatches(db)).find((x) => x.id === b.id)?.department, "AI Integrated Digital Marketing");
+    const form = (await getSettings(db)).forms?.initial;
+    assert.deepEqual(form?.sections[0].questions[0].departments, ["AI Integrated Digital Marketing"]);
+    assert.deepEqual(form?.retired?.[0].departments, ["AI Integrated Digital Marketing", "Business Administration and Hospital Management"]);
+    await migrateDb(); // running again changes nothing
+    await resetForm(db, "initial");
   });
 
   it("does not delete a batch that has feedback", async () => {
