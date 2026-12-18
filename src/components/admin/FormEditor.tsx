@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { forDepartment } from "@/lib/form/levels";
 import { listSource, NEW_KINDS, newQuestion, optionsEditable, rowsEditable, type NewKind } from "@/lib/form/edit";
 import type { Level, Question } from "@/lib/form/types";
 import { api } from "./api";
@@ -49,6 +50,9 @@ export function FormEditor({
   const [sections, setSections] = useState<EditSection[]>(initial);
   const [names, setNames] = useState({ title: level.title, short: level.short });
   const [open, setOpen] = useState<Set<string>>(new Set());
+  /** "all", "common" (shown to everyone) or a department name (what that department's students see). */
+  const [view, setView] = useState<string>("all");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const dirty =
@@ -67,6 +71,23 @@ export function FormEditor({
 
   const all = sections.flatMap((s) => s.questions);
   const byId = new Map(all.map((q) => [q.id, q]));
+  const visible = (q: EditQ) => (view === "all" ? true : view === "common" ? !q.departments?.length : forDepartment(q, view));
+  const shown = all.filter(visible);
+
+  /** Sets who sees several questions at once (empty = everyone). */
+  const setDepsFor = (ids: Set<string>, deps: string[]) =>
+    change(
+      sections.map((s) => ({
+        ...s,
+        questions: s.questions.map((q) => {
+          if (!ids.has(q.id)) return q;
+          const y = { ...q } as EditQ;
+          if (deps.length) y.departments = deps;
+          else delete y.departments;
+          return y;
+        }),
+      })),
+    );
 
   const change = (next: EditSection[]) => {
     setSections(next);
@@ -117,13 +138,15 @@ export function FormEditor({
     const q = byId.get(id)!;
     const followers = all.filter((x) => x.showIf?.q === id);
     const extra = followers.length ? `\n\n${followers.length} follow-up question(s) depend on it and will then be shown to everyone.` : "";
-    if (!confirm(`Delete “${q.label || "this question"}”?\n\nAnswers already given to it stay saved, but no longer appear in the sheet or analysis.${extra}`)) return;
+    if (!confirm(`Delete “${q.label || "this question"}”?\n\nStudents won’t see it any more. Answers already given to it stay saved and still show in the sheet and analysis.${extra}`)) return;
     change(sections.map((s) => ({ ...s, questions: s.questions.filter((x) => x.id !== id) })));
   };
 
   const addQ = (si: number, kind: NewKind) => {
     const id = newId();
     const q = { ...newQuestion(kind, id), kind } as EditQ;
+    // Added while looking at one department: the question is for that department.
+    if (view !== "all" && view !== "common") q.departments = [view];
     change(sections.map((s, i) => (i === si ? { ...s, questions: [...s.questions, q] } : s)));
     setOpen(new Set(open).add(id));
   };
@@ -198,6 +221,56 @@ export function FormEditor({
         </span>
       </div>
 
+      <div className="fe-view">
+        <span className="muted small">Show:</span>
+        <div className="tabs tabs-sm">
+          {[
+            { id: "all", label: `All questions (${all.length})` },
+            { id: "common", label: `For everyone (${all.filter((q) => !q.departments?.length).length})` },
+            ...departments.map((d) => ({ id: d, label: `${d} sees (${all.filter((q) => forDepartment(q, d)).length})` })),
+          ].map((t) => (
+            <button key={t.id} type="button" className={view === t.id ? "active" : ""} onClick={() => setView(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {view !== "all" && view !== "common" && (
+        <p className="muted small fe-view-note">
+          This is the form {view} students get: questions for everyone plus questions for {view} only. Questions you add
+          here are for {view} only.
+        </p>
+      )}
+
+      <div className="fe-bulk">
+        <label className="fe-check">
+          <input
+            type="checkbox"
+            checked={shown.length > 0 && shown.every((q) => picked.has(q.id))}
+            onChange={(e) => setPicked(e.target.checked ? new Set(shown.map((q) => q.id)) : new Set())}
+          />
+          Select all shown
+        </label>
+        {picked.size > 0 && (
+          <>
+            <span className="small">
+              <strong>{picked.size}</strong> selected · who sees them:
+            </span>
+            <button className="btn btn-ghost btn-sm" onClick={() => setDepsFor(picked, [])}>
+              Everyone
+            </button>
+            {departments.map((d) => (
+              <button key={d} className="btn btn-ghost btn-sm" onClick={() => setDepsFor(picked, [d])}>
+                {d} only
+              </button>
+            ))}
+            <button className="btn btn-ghost btn-sm" onClick={() => setPicked(new Set())}>
+              Clear selection
+            </button>
+          </>
+        )}
+      </div>
+
       <div className="card pad fe-names">
         <label className="fe-field">
           <span>Level title (the heading students see on the form)</span>
@@ -262,9 +335,18 @@ export function FormEditor({
           </div>
 
           {s.questions.length === 0 && <p className="muted small">No questions in this section yet.</p>}
+          {s.questions.length > 0 && !s.questions.some(visible) && <p className="muted small">No questions shown here for this view.</p>}
           <ol className="fe-questions">
-            {s.questions.map((q, qi) => (
+            {s.questions.map((q, qi) =>
+              !visible(q) ? null : (
               <QuestionCard
+                picked={picked.has(q.id)}
+                togglePick={() => {
+                  const n = new Set(picked);
+                  if (n.has(q.id)) n.delete(q.id);
+                  else n.add(q.id);
+                  setPicked(n);
+                }}
                 key={q.id}
                 q={q}
                 open={open.has(q.id)}
@@ -278,7 +360,8 @@ export function FormEditor({
                 parent={q.showIf ? byId.get(q.showIf.q) : undefined}
                 departments={departments}
               />
-            ))}
+              ),
+            )}
           </ol>
 
           <div className="fe-add">
@@ -307,6 +390,8 @@ export function FormEditor({
 }
 
 function QuestionCard({
+  picked,
+  togglePick,
   q,
   open,
   toggle,
@@ -319,6 +404,8 @@ function QuestionCard({
   parent,
   departments,
 }: {
+  picked: boolean;
+  togglePick: () => void;
   q: EditQ;
   open: boolean;
   toggle: () => void;
@@ -344,6 +431,7 @@ function QuestionCard({
   return (
     <li className={`fe-q ${open ? "open" : ""}`}>
       <div className="fe-q-head">
+        <input type="checkbox" className="fe-pick" checked={picked} onChange={togglePick} aria-label={`Select ${q.label || "new question"}`} />
         <button className="fe-q-toggle" onClick={toggle} aria-expanded={open}>
           <span className="fe-q-no">{q.no ? `${q.no}.` : "–"}</span>
           <span className="fe-q-label">{q.label || <em className="muted">New question – click to write it</em>}</span>

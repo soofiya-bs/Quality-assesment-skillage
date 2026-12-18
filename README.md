@@ -61,8 +61,14 @@ npm run dev
    - move questions and sections with ↑ ↓, delete them with ✕, and add new ones at the end of each section
      (written answer, one choice, several choices, rating, rating table)
    - press **Save**. **Reset to the paper form** undoes all changes to that level.
-   Rating scales (Very Poor → Excellent and similar) keep their choices so scores stay comparable. Deleting a
-   question keeps the answers already given in the database, but they no longer appear in the sheet or analysis.
+   Rating scales (Very Poor → Excellent and similar) keep their choices so scores stay comparable.
+   - **Different forms per department:** the tabs above the questions show **All questions**, **For everyone**
+     (common questions) and what each department's students see. Tick questions (or **Select all shown**) and
+     choose who sees them: **Everyone** or one department only. A question added while a department's tab is
+     open is for that department only. A level with no questions for a department isn't offered to its batches.
+   - **Collected answers are always kept.** Deleting a question or limiting it to one department never removes
+     answers already given: they still show in the sheet, analysis, Excel and AI summary (deleted questions
+     appear under "Removed questions").
 1. **Settings:** check the default lists: subjects and activities for the Progress level, activities & programmes for
    the Final level, and faculty (13 names from the paper). Add, rename, remove and reorder entries (↑ ↓), then **Save**.
    The order is the order students see.

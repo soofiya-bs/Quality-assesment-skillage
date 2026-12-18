@@ -34,7 +34,14 @@ export async function DELETE(req: Request, ctx: Ctx) {
   if (admin instanceof Response) return admin;
   const id = (await ctx.params).level;
   if (!isLevelId(id)) return fail("Unknown level.", 404);
-  await resetForm(await getDb(), id);
+  const db = await getDb();
+  const paper = getLevel(id);
+  const current = currentLevel(id, await getSettings(db));
+  // Questions the admin added are kept as removed questions, so their answers stay in the analysis.
+  const paperIds = new Set(paper.sections.flatMap((s) => s.questions.map((q) => q.id)));
+  const added = [...current.sections.flatMap((s) => s.questions), ...(current.retired ?? [])].filter((q) => !paperIds.has(q.id));
+  if (added.length) await saveForm(db, { ...paper, retired: added });
+  else await resetForm(db, id);
   settingsChanged();
   return json({ ok: true });
 }

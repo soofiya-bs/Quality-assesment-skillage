@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/db";
 import { buildOverallWorkbook, buildWorkbook } from "@/lib/excel";
 import { analyseOverall } from "@/lib/overall";
-import { levelNames, resolveLevel } from "@/lib/form/levels";
+import { levelNames, viewLevel } from "@/lib/form/levels";
 import { isLevelId } from "@/lib/form/types";
 import { listAllResponses, listBatches, listResponses } from "@/lib/server/admin-data";
 import { adminGuard, fail } from "@/lib/server/http";
@@ -36,8 +36,8 @@ export async function GET(req: Request) {
   const batch = Number(url.searchParams.get("batch")) || undefined;
   const db = await getDb();
   const view = await viewSettings(db, batch);
-  const level = resolveLevel(levelId, view.settings, view.department);
   const rows = await listResponses(db, levelId, batch);
+  const level = viewLevel(levelId, view.settings, view.department, rows);
   const buf = await buildWorkbook(level, rows);
   const batchPart = batch && rows[0] ? `-${rows[0].batch.replace(/[^\w-]+/g, "_")}` : "";
   return new Response(new Uint8Array(buf), {

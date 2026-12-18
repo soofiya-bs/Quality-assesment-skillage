@@ -27,8 +27,13 @@ export async function POST(req: Request) {
   const done = await submittedLevels(await getDb(), batch.id, who.key);
 
   if (body.level === undefined) {
-    const names = levelNames(await cachedSettings());
-    const levels = batch.levels.map((id) => ({ id, short: names.find((n) => n.id === id)!.short, done: done.includes(id) }));
+    const all = settingsForBatch(await cachedSettings(), batch.lists);
+    const names = levelNames(all);
+    // A level with no questions for this batch's department is not offered.
+    const levels = batch.levels
+      .filter((id) => resolveLevel(id, all, batch.department).sections.length > 0)
+      .map((id) => ({ id, short: names.find((n) => n.id === id)!.short, done: done.includes(id) }));
+    if (!levels.length) return fail("This batch is not taking feedback right now. Please check with your coordinator.", 409);
     if (levels.every((l) => l.done)) {
       return fail("You have already submitted feedback for every open level. Thank you!", 409, { already: true });
     }
@@ -43,5 +48,6 @@ export async function POST(req: Request) {
   }
   const { forms: _forms, ...settings } = settingsForBatch(await cachedSettings(), batch.lists);
   const level = resolveLevel(body.level, { ...settings, forms: _forms }, batch.department);
+  if (!level.sections.length) return fail("This level is no longer open for your batch. Please reload the page.", 409);
   return json({ batch: { id: batch.id, name: batch.name }, name: who.name, level, settings });
 }

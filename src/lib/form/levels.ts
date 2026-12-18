@@ -3,7 +3,7 @@
  * paper's order and wording. Every question is required (see `mandatory` below); a
  * question that only applies after a certain answer (showIf) is required only when shown.
  */
-import type { BatchLists, FormSettings, Level, LevelId, Question, ResolvedLevel, ResolvedQuestion } from "./types";
+import type { Answers, BatchLists, FormSettings, Level, LevelId, Question, ResolvedLevel, ResolvedQuestion, ResolvedSection } from "./types";
 import { BATCH_LIST_KEYS } from "./types";
 
 export const DEFAULT_FACULTY = [
@@ -961,10 +961,37 @@ export function forDepartment(q: { departments?: string[] }, department?: string
  * expected answer no longer exists, is shown to everyone rather than hidden for good.
  */
 export function resolveLevel(id: LevelId, settings: FormSettings, department?: string | null): ResolvedLevel {
-  const level = currentLevel(id, settings);
+  const { retired: _retired, ...level } = currentLevel(id, settings);
   const sections = level.sections
     .map((s) => ({ title: s.title, questions: s.questions.filter((q) => forDepartment(q, department)).map((q) => resolveQuestion(q, settings)) }))
     .filter((s) => s.questions.length);
+  return { ...level, sections: fixFollowUps(sections) };
+}
+
+/**
+ * For admin views (sheet, analysis, Excel, AI): the questions for this department (all of them
+ * when no department is given), plus every question that has answers in `rows`: questions for
+ * another department and questions the admin removed. No answer already collected is left out.
+ */
+export function viewLevel(id: LevelId, settings: FormSettings, department: string | null | undefined, rows: { answers: Answers }[]): ResolvedLevel {
+  const { retired = [], ...level } = currentLevel(id, settings);
+  const answered = (qid: string) => rows.some((r) => r.answers[qid] !== undefined);
+  const sections = level.sections
+    .map((s) => ({
+      title: s.title,
+      questions: s.questions.filter((q) => forDepartment(q, department) || answered(q.id)).map((q) => resolveQuestion(q, settings)),
+    }))
+    .filter((s) => s.questions.length);
+  const live = new Set(level.sections.flatMap((s) => s.questions.map((q) => q.id)));
+  // Paper questions removed before removed questions were kept are found in the paper form.
+  const removed = [...retired, ...getLevel(id).sections.flatMap((s) => s.questions)].filter(
+    (q, i, all) => !live.has(q.id) && all.findIndex((x) => x.id === q.id) === i && answered(q.id),
+  );
+  if (removed.length) sections.push({ title: "Removed questions (earlier answers)", questions: removed.map((q) => resolveQuestion(q, settings)) });
+  return { ...level, sections: fixFollowUps(sections) };
+}
+
+function fixFollowUps(sections: ResolvedSection[]): ResolvedSection[] {
   const byId = new Map(sections.flatMap((s) => s.questions).map((q) => [q.id, q]));
   for (const s of sections) {
     s.questions = s.questions.map((q) => {
@@ -978,7 +1005,7 @@ export function resolveLevel(id: LevelId, settings: FormSettings, department?: s
       return rest as ResolvedQuestion;
     });
   }
-  return { ...level, sections };
+  return sections;
 }
 
 export function allQuestions(level: ResolvedLevel): ResolvedQuestion[] {

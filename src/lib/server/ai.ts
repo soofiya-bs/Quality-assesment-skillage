@@ -6,7 +6,7 @@ import { aiCalls, aiSummaries } from "../db/schema";
 import { levelContext, overallContext } from "../ai/context";
 import { aiConfigured, aiModel, AiError, generate, type Message, type Usage } from "../ai/openai";
 import { demoAnswer, demoStats, demoSummary, sampleBatches, sampleRows } from "../ai/demo";
-import { levelNames, LEVELS, resolveLevel } from "../form/levels";
+import { levelNames, LEVELS, resolveLevel, viewLevel } from "../form/levels";
 import { LEVEL_IDS, type LevelId } from "../form/types";
 import { analyseOverall } from "../overall";
 import { listAllResponses, listBatches, listResponses } from "./admin-data";
@@ -32,14 +32,17 @@ export async function buildScope(db: DB, level: LevelId | "all", batchId?: numbe
   if (level === "all") {
     const [rows, batches] = await Promise.all([listAllResponses(db), listBatches(db)]);
     const overall = analyseOverall(rows, batches.map((b) => ({ name: b.name, department: b.department })), levelNames(settings));
-    const comments = LEVEL_IDS.map((l) => ({ level: resolveLevel(l, settings), rows: rows.filter((r) => r.level === l) }));
+    const comments = LEVEL_IDS.map((l) => {
+      const mine = rows.filter((r) => r.level === l);
+      return { level: viewLevel(l, settings, null, mine), rows: mine };
+    });
     label = "All levels (overall)";
     context = overallContext(overall, comments);
     total = rows.length;
     batchId = undefined;
   } else {
     const rows = await listResponses(db, level, batchId);
-    const resolved = resolveLevel(level, settings, department);
+    const resolved = viewLevel(level, settings, department, rows);
     const batchName = batchId ? (await listBatches(db)).find((b) => b.id === batchId)?.name : undefined;
     label = `${resolved.short} · ${batchName ?? "all batches"}`;
     context = levelContext(resolved, rows, label);

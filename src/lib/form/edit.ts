@@ -169,5 +169,14 @@ export function buildLevel(raw: unknown, current: Level, paper: Level): Level | 
     let n = 0;
     for (const q of s.questions) if (q.no) q.no = String(++n);
   }
-  return { ...current, title: levelTitle, short, sections };
+  // Keep removed questions the admin added (paper questions can always be found in the paper form),
+  // so answers already given to them still show in the analysis.
+  const paperIds = new Set(paper.sections.flatMap((s) => s.questions.map((q) => q.id)));
+  const retired = [...(current.retired ?? []), ...current.sections.flatMap((s) => s.questions)].filter(
+    (q, i, all) => !seen.has(q.id) && !paperIds.has(q.id) && all.findIndex((x) => x.id === q.id) === i,
+  );
+  const out: Level = { ...current, title: levelTitle, short, sections };
+  if (retired.length) out.retired = retired;
+  else delete out.retired;
+  return out;
 }

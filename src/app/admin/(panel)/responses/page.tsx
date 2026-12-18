@@ -7,7 +7,7 @@ import { OverallView } from "@/components/admin/OverallView";
 import { Sheet } from "@/components/admin/Sheet";
 import { analyse, sheetColumns } from "@/lib/analysis";
 import { getDb } from "@/lib/db";
-import { levelNames, resolveLevel } from "@/lib/form/levels";
+import { levelNames, viewLevel } from "@/lib/form/levels";
 import { isLevelId, type LevelId } from "@/lib/form/types";
 import { analyseOverall } from "@/lib/overall";
 import { listAllResponses, listBatches, listResponses } from "@/lib/server/admin-data";
@@ -77,7 +77,7 @@ export default async function ResponsesPage({ searchParams }: Props) {
   }
 
   const [{ settings, department }, rows] = await Promise.all([viewSettings(db, batchId), listResponses(db, levelId, batchId)]);
-  const level = resolveLevel(levelId, settings, department);
+  const level = viewLevel(levelId, settings, department, rows);
   const columns = sheetColumns(level, rows);
   const analysis = analyse(level, rows);
   const sheetHeaders = columns.map((c) => ({ key: c.key, header: c.header, section: c.section }));

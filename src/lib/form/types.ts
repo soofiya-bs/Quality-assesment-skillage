@@ -92,7 +92,14 @@ export type Question = SingleQ | MultiQ | GridQ | MatrixQ | TextQ | NamesQ | Ple
 
 export type Section = { title: string; questions: Question[] };
 
-export type Level = { id: LevelId; title: string; short: string; sections: Section[] };
+export type Level = {
+  id: LevelId;
+  title: string;
+  short: string;
+  sections: Section[];
+  /** Questions the admin removed. Students never see them; their earlier answers stay in the analysis. */
+  retired?: Question[];
+};
 
 export type FormSettings = {
   subjects: string[];
@@ -110,6 +117,6 @@ export type ResolvedQuestion =
   | (Omit<MatrixQ, "rows"> & { rows: string[]; rowsFrom?: RowSource });
 
 export type ResolvedSection = { title: string; questions: ResolvedQuestion[] };
-export type ResolvedLevel = Omit<Level, "sections"> & { sections: ResolvedSection[] };
+export type ResolvedLevel = Omit<Level, "sections" | "retired"> & { sections: ResolvedSection[] };
 
 export type Answers = Record<string, unknown>;

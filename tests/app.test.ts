@@ -21,7 +21,7 @@ import { ask, buildScope, cleanHistory, savedSummary, summarise } from "../src/l
 import { AiError } from "../src/lib/ai/openai";
 import { buildLevel } from "../src/lib/form/edit";
 import { saveForm, getSettings, resetForm } from "../src/lib/server/settings";
-import { getLevel, levelNames } from "../src/lib/form/levels";
+import { getLevel, levelNames, viewLevel } from "../src/lib/form/levels";
 import { demoAnswer, demoStats, demoSummary, sampleRows } from "../src/lib/ai/demo";
 
 const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS, activities: DEFAULT_ACTIVITIES, finalActivities: DEFAULT_FINAL_ACTIVITIES };
@@ -540,6 +540,58 @@ describe("submitting and analysing (database)", () => {
     assert.equal(o.levels.at(-1)?.short, "Completion");
     await resetForm(db, "final");
     assert.equal(levelNames(await getSettings(db)).find((l) => l.id === "final")?.short, "Final Level");
+  });
+
+  it("keeps every collected answer when questions are removed or limited to one department", async () => {
+    const db = await getDb();
+    const paper = getLevel("development");
+    const d = await createBatch(db, "DM-88");
+    assert.ok("id" in d);
+    await updateBatch(db, d.id, { openLevels: ["development"] });
+
+    // 1. Add a common question and answer the whole form as a DM student.
+    const withNew = structuredClone(paper.sections) as unknown as { title: string; questions: Record<string, unknown>[] }[];
+    withNew[0].questions.push({ id: "c_common1", kind: "text", label: "Anything else?", required: true });
+    const v1 = buildLevel({ sections: withNew }, paper, paper);
+    assert.ok(typeof v1 !== "string");
+    await saveForm(db, v1);
+    let s2 = await getSettings(db);
+    const form = resolveLevel("development", s2, "Digital Marketing");
+    const answers = fill(form);
+    assert.deepEqual(await submitFeedback(db, { batchId: d.id, level: "development", name: "Ravi", answers }, "2026-12-18"), { ok: true });
+
+    // 2. Make every paper question BAHM-only and remove the added question.
+    const bahm = "Business Administration and Hospital Management";
+    const v2 = buildLevel(
+      { sections: paper.sections.map((sec) => ({ title: sec.title, questions: sec.questions.map((q) => ({ ...q, departments: [bahm] })) })) },
+      v1,
+      paper,
+    );
+    assert.ok(typeof v2 !== "string");
+    assert.deepEqual(v2.retired?.map((q) => q.id), ["c_common1"], "removed added question is kept");
+    await saveForm(db, v2);
+    s2 = await getSettings(db);
+
+    // DM students now have no Development questions: the level is not offered and can't be submitted.
+    assert.equal(resolveLevel("development", s2, "Digital Marketing").sections.length, 0);
+    const blocked = await submitFeedback(db, { batchId: d.id, level: "development", name: "Meera", answers }, "2026-12-18");
+    assert.ok(!blocked.ok);
+
+    // The DM batch's earlier answers still show in full: BAHM-only questions and the removed question.
+    const rows = await listResponses(db, "development", d.id);
+    const seen = viewLevel("development", s2, "Digital Marketing", rows);
+    const ids = allQuestions(seen).map((q) => q.id);
+    for (const id of Object.keys(answers)) if (!id.includes("__")) assert.ok(ids.includes(id), `answer to ${id} still shown`);
+    assert.equal(seen.sections.at(-1)?.title, "Removed questions (earlier answers)");
+    const a = analyse(seen, rows);
+    assert.ok(a.sections.flatMap((x) => x.items).some((i) => i.q.id === "c_common1"));
+
+    // Resetting to the paper form still keeps the added question for the analysis.
+    await resetForm(db, "development");
+    await saveForm(db, { ...paper, retired: v2.retired });
+    assert.ok(allQuestions(viewLevel("development", await getSettings(db), null, rows)).some((q) => q.id === "c_common1"));
+    await resetForm(db, "development");
+    await updateBatch(db, d.id, { openLevels: [] });
   });
 
   it("does not delete a batch that has feedback", async () => {

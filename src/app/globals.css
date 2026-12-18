@@ -442,3 +442,9 @@ details.card[open] summary { margin-bottom: 10px; }
 .fe-foot { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
 .fe-names { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
 @media (max-width: 700px) { .fe-names { grid-template-columns: 1fr; } }
+.fe-view { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.tabs-sm button { border: 0; background: none; font: inherit; cursor: pointer; color: var(--ink-2); font-weight: 600; padding: 7px 12px; border-radius: 9px; font-size: 13.5px; }
+.tabs-sm button.active { background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(15, 27, 61, 0.08); }
+.fe-view-note { margin: -6px 0 0; }
+.fe-bulk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 34px; }
+.fe-pick { flex: none; width: 17px; height: 17px; margin-left: 8px; accent-color: var(--green); }

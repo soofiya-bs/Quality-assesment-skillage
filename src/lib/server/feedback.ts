@@ -83,6 +83,7 @@ export async function submitFeedback(
 
   const settings = settingsForBatch(await getSettings(db), batch.lists);
   const level = resolveLevel(levelId, settings, batch.department);
+  if (!level.sections.length) return { ok: false, status: 409, error: "This level is no longer open for your batch." };
   const { answers, errors } = validateAnswers(level, input.answers, settings);
   if (Object.keys(errors).length) {
     return { ok: false, status: 400, error: "Some answers are missing.", errors };
