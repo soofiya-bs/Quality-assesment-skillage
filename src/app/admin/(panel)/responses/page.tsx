@@ -51,7 +51,7 @@ export default async function ResponsesPage({ searchParams }: Props) {
         <p className="muted">
           {levelId === "all"
             ? "Overall picture across all four levels: for the whole academy, each department and each batch."
-            : "Anonymous answers, one row per student. The analysis at the end updates by itself."}
+            : "One row per student. Click a name to read that student’s full feedback. Feedback given while the form was anonymous has no name."}
         </p>
       </div>
       <a className="btn btn-primary" href={exportUrl}>
@@ -85,6 +85,7 @@ export default async function ResponsesPage({ searchParams }: Props) {
     id: r.id,
     n: i + 1,
     batch: r.batch,
+    student: r.student,
     date: r.submittedOn,
     cells: columns.map((c) => c.get(r.answers)),
   }));

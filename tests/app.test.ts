@@ -249,7 +249,7 @@ describe("submitting and analysing (database)", () => {
     assert.equal((await openBatches(db)).length, 2);
   });
 
-  it("saves a submission anonymously and blocks a second one under the same name", async () => {
+  it("saves no name with answers from a page that promised anonymity, and blocks a second submission", async () => {
     const level = resolveLevel("final", settings);
     const ok = await submitFeedback(db, { batchId: batchA, level: "final", name: "Asha  K", answers: fill(level) }, "2026-12-03");
     assert.deepEqual(ok, { ok: true });
@@ -612,6 +612,90 @@ describe("submitting and analysing (database)", () => {
     assert.deepEqual(form?.retired?.[0].departments, ["AI Integrated Digital Marketing", "Business Administration and Hospital Management"]);
     await migrateDb(); // running again changes nothing
     await resetForm(db, "initial");
+  });
+
+  it("shows the student's name with new answers, in the sheet data and Excel but never in the AI text", async () => {
+    const b = await createBatch(db, "BAHM-55");
+    assert.ok("id" in b);
+    await updateBatch(db, b.id, { openLevels: ["final"] });
+    const level = resolveLevel("final", settings);
+    const send = (name: string, named?: unknown) => submitFeedback(db, { batchId: b.id, level: "final", name, answers: fill(level), named }, "2026-12-21");
+    assert.ok((await send("Zubaida Named", true)).ok);
+    assert.ok((await send("Yusuf Oldpage")).ok);
+    const rows = await listResponses(db, "final", b.id);
+    assert.deepEqual(rows.map((r) => r.student).sort(), [null, "Zubaida Named"].sort());
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildWorkbook(level, rows)) as never);
+    const names = [3, 4].map((n) => wb.worksheets[0].getRow(n).getCell(2).value).sort();
+    assert.deepEqual(names, ["Anonymous", "Zubaida Named"]);
+    assert.equal(wb.worksheets[0].getRow(2).getCell(2).value, "Student");
+
+    for (const scope of [await buildScope(db, "final", b.id), await buildScope(db, "all")]) assert.ok(!/Zubaida|Yusuf/.test(scope.context));
+    await updateBatch(db, b.id, { openLevels: [] });
+  });
+
+  it("lets students rate only the faculty they choose, from the batch's own list", () => {
+    const mine = settingsForBatch(settings, { faculty: ["Asma Mam", "Ravi Sir"] });
+    const level = resolveLevel("progress", mine);
+    const q = allQuestions(level).find((x) => x.id === "p_fac_matrix");
+    assert.ok(q?.type === "matrix" && q.rows.join() === "Asma Mam,Ravi Sir");
+    const answers = fill(level);
+    const rated = Object.fromEntries(q.columns.map((c) => [c, 5]));
+    answers.p_fac_matrix = { "Asma Mam": rated, "Ravi Sir": SKIP };
+    assert.deepEqual(validateAnswers(level, answers, mine).errors, {});
+    for (const none of [undefined, { "Asma Mam": SKIP, "Ravi Sir": SKIP }]) {
+      answers.p_fac_matrix = none;
+      assert.match(validateAnswers(level, answers, mine).errors.p_fac_matrix, /choose the faculty/);
+    }
+  });
+
+  it("keeps every paper level unchanged when it is saved without edits", () => {
+    for (const paper of LEVELS) {
+      const saved = buildLevel(JSON.parse(JSON.stringify({ sections: paper.sections })), paper, paper);
+      assert.ok(typeof saved !== "string", String(saved));
+      const strip = (l: typeof paper) => l.sections.flatMap((s) => s.questions.map(({ no: _no, ...q }) => q));
+      assert.deepEqual(strip(saved), strip(paper));
+    }
+  });
+
+  it("lets the admin edit the rest of a question without changing scores or losing answers", () => {
+    const paper = getLevel("progress");
+    const edited = (id: string, change: Record<string, unknown>, extra: Record<string, unknown>[] = []) =>
+      buildLevel(
+        JSON.parse(JSON.stringify({ sections: paper.sections.map((s, i) => ({ ...s, questions: [...s.questions.map((q) => (q.id === id ? { ...q, ...change } : q)), ...(i ? [] : extra)] })) })),
+        paper,
+        paper,
+      );
+    const before = resolveLevel("progress", settings);
+    const row = { id: "1", batch: "B", submittedOn: "2026-12-21", answers: fill(before) };
+    const score = analyse(before, [row]).overall5;
+
+    // New wording for a rating: shown to people, while stored answers and scores stay the same.
+    const l1 = edited("p_fac_overall", { optionLabels: ["Superb", "Good", "Neutral", "Poor", "Very Poor"] });
+    assert.ok(typeof l1 !== "string", String(l1));
+    const r1 = resolveLevel("progress", { ...settings, forms: { progress: l1 } });
+    assert.equal(sheetColumns(r1, [row]).find((c) => c.key === "p_fac_overall")!.get(row.answers), "Superb");
+    assert.equal(analyse(r1, [row]).overall5, score);
+    assert.equal(typeof edited("p_fac_overall", { optionLabels: ["A", "A", "B", "C", "D"] }), "string", "repeated wording is refused");
+
+    // Renamed columns keep the ratings given under the old name.
+    const l2 = edited("p_fac_matrix", { columns: ["Teaching", "Punctuality"] });
+    assert.ok(typeof l2 !== "string");
+    const cols = sheetColumns(resolveLevel("progress", { ...settings, forms: { progress: l2 } }), [row]).map((c) => c.key);
+    assert.ok(cols.includes(`p_fac_matrix:${DEFAULT_FACULTY[0]}:Punctuality`) && cols.includes(`p_fac_matrix:${DEFAULT_FACULTY[0]}:Communication`));
+
+    // Faculty questions can be added, and follow-ups set, but not before the question they follow.
+    const l3 = edited("", {}, [
+      { id: "c_facrate", kind: "facultyRating", label: "Rate your faculty", required: true, columns: ["Clarity"], skipLabel: "Has not taught me" },
+      { id: "c_facpick", kind: "facultyPick", label: "Best teacher?", required: true, count: 1, source: "faculty" },
+    ]);
+    assert.ok(typeof l3 !== "string", String(l3));
+    const q3 = allQuestions(resolveLevel("progress", { ...settings, forms: { progress: l3 } }));
+    const rate = q3.find((q) => q.id === "c_facrate");
+    assert.ok(rate?.type === "matrix" && rate.rows.length === DEFAULT_FACULTY.length && rate.columns.join() === "Clarity");
+    const first = paper.sections[0].questions[0].id;
+    assert.match(String(edited(first, { showIf: { q: "p_fac_overall", equals: "Good" } })), /must come after/);
   });
 
   it("does not delete a batch that has feedback", async () => {

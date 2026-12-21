@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { api } from "./api";
 
 type Header = { key: string; header: string; section: string };
-type SheetRow = { id: string; n: number; batch: string; date: string; cells: (string | number | null)[] };
+type SheetRow = { id: string; n: number; batch: string; student: string | null; date: string; cells: (string | number | null)[] };
 
 export function Sheet({ headers, rows }: { headers: Header[]; rows: SheetRow[] }) {
   const router = useRouter();
@@ -15,7 +15,7 @@ export function Sheet({ headers, rows }: { headers: Header[]; rows: SheetRow[] }
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!t) return rows;
-    return rows.filter((r) => r.cells.some((c) => c !== null && String(c).toLowerCase().includes(t)));
+    return rows.filter((r) => r.student?.toLowerCase().includes(t) || r.cells.some((c) => c !== null && String(c).toLowerCase().includes(t)));
   }, [q, rows]);
 
   // Section bands above the headers.
@@ -41,7 +41,7 @@ export function Sheet({ headers, rows }: { headers: Header[]; rows: SheetRow[] }
         <h2>
           Sheet <span className="muted">· {rows.length} response{rows.length === 1 ? "" : "s"}</span>
         </h2>
-        <input type="text" className="sheet-search" placeholder="Search answers…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="text" className="sheet-search" placeholder="Search names and answers…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {rows.length === 0 ? (
         <p className="pad muted">No responses for this level yet.</p>
@@ -50,7 +50,7 @@ export function Sheet({ headers, rows }: { headers: Header[]; rows: SheetRow[] }
           <table className="sheet">
             <thead>
               <tr className="bands">
-                <th className="sticky-col" colSpan={3} />
+                <th className="sticky-col" colSpan={4} />
                 {bands.map((b, i) => (
                   <th key={i} colSpan={b.span}>
                     {b.section}
@@ -59,6 +59,7 @@ export function Sheet({ headers, rows }: { headers: Header[]; rows: SheetRow[] }
               </tr>
               <tr>
                 <th className="sticky-col c-n">#</th>
+                <th>Student</th>
                 <th>Date</th>
                 <th>Batch</th>
                 {headers.map((h) => (
@@ -75,6 +76,15 @@ export function Sheet({ headers, rows }: { headers: Header[]; rows: SheetRow[] }
                     <button className="link" onClick={() => setOpen(r.id)} title="Open this response">
                       {r.n}
                     </button>
+                  </td>
+                  <td className="nowrap">
+                    {r.student ? (
+                      <button className="link" onClick={() => setOpen(r.id)} title="Open this student’s feedback">
+                        {r.student}
+                      </button>
+                    ) : (
+                      <span className="muted" title="Given while the form was anonymous">Anonymous</span>
+                    )}
                   </td>
                   <td className="nowrap">{r.date}</td>
                   <td className="nowrap">{r.batch}</td>
@@ -95,7 +105,7 @@ export function Sheet({ headers, rows }: { headers: Header[]; rows: SheetRow[] }
           <aside className="drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Response ${detail.n}`}>
             <div className="drawer-head">
               <h3>
-                Response #{detail.n} <span className="muted">· {detail.batch} · {detail.date}</span>
+                {detail.student ?? "Anonymous"} <span className="muted">· Response #{detail.n} · {detail.batch} · {detail.date}</span>
               </h3>
               <button className="btn btn-ghost btn-sm" onClick={() => setOpen(null)}>
                 Close

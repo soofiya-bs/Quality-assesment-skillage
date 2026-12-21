@@ -1,6 +1,6 @@
 "use client";
 
-import { gridColumns } from "@/lib/form/levels";
+import { gridColumns, optionLabel } from "@/lib/form/levels";
 import type { Answers, FormSettings, ResolvedQuestion } from "@/lib/form/types";
 import { NAME_SUFFIX, OTHER_SUFFIX, SKIP } from "@/lib/form/validate";
 
@@ -35,7 +35,7 @@ export function QuestionField({ q, answers, set, error, settings }: Props) {
                 <label key={o} className={`scale-step ${v === o ? "on" : ""}`}>
                   <input type="radio" name={q.id} checked={v === o} onChange={() => set(q.id, o)} />
                   <span className="scale-dot" aria-hidden />
-                  <span className="scale-text">{o}</span>
+                  <span className="scale-text">{optionLabel(q, o)}</span>
                 </label>
               ))}
             </div>
@@ -44,7 +44,7 @@ export function QuestionField({ q, answers, set, error, settings }: Props) {
               {[...q.options, ...(q.other ? [q.other] : [])].map((o) => (
                 <label key={o} className={`option ${v === o ? "on" : ""}`}>
                   <input type="radio" name={q.id} checked={v === o} onChange={() => set(q.id, o)} />
-                  <span>{o}</span>
+                  <span>{optionLabel(q, o)}</span>
                 </label>
               ))}
             </div>
@@ -252,10 +252,32 @@ function GridRows({ q, answers, set }: { q: Extract<ResolvedQuestion, { type: "g
 
 function MatrixField({ q, answers, set }: { q: Extract<ResolvedQuestion, { type: "matrix" }>; answers: Answers; set: Props["set"] }) {
   const val = (answers[q.id] as Record<string, Record<string, number> | typeof SKIP>) ?? {};
+  // Faculty: the student picks who taught them, and rates only those. Everyone else is stored as skipped.
+  const pick = q.rowsFrom === "faculty" && !!q.skipLabel;
+  const chosen = (row: string) => val[row] !== undefined && val[row] !== SKIP;
+  const togglePick = (row: string) =>
+    set(q.id, {
+      ...Object.fromEntries(q.rows.map((r) => [r, val[r] ?? SKIP])),
+      [row]: chosen(row) ? SKIP : {},
+    });
+  const rows = pick ? q.rows.filter(chosen) : q.rows;
   return (
     <div className="matrix">
-      <p className="scale-key">1 = lowest · 5 = highest</p>
-      {q.rows.map((row) => {
+      {pick && (
+        <div className="pick" role="group" aria-label="Faculty who taught you">
+          <p className="pick-title">Select the faculty who taught you</p>
+          <div className="pick-list">
+            {q.rows.map((row) => (
+              <button key={row} type="button" className={`pick-chip ${chosen(row) ? "on" : ""}`} aria-pressed={chosen(row)} onClick={() => togglePick(row)}>
+                {chosen(row) ? "✓ " : ""}
+                {row}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {rows.length > 0 && <p className="scale-key">1 = lowest · 5 = highest</p>}
+      {rows.map((row) => {
         const cell = val[row];
         const skipped = cell === SKIP;
         const scores = cell && cell !== SKIP ? cell : {};
@@ -264,7 +286,7 @@ function MatrixField({ q, answers, set }: { q: Extract<ResolvedQuestion, { type:
           <div key={row} className={`matrix-card ${done ? "done" : ""} ${skipped ? "skipped" : ""}`}>
             <div className="matrix-head">
               <strong>{row}</strong>
-              {q.skipLabel && (
+              {q.skipLabel && !pick && (
                 <label className="skip">
                   <input
                     type="checkbox"

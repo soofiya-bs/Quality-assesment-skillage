@@ -93,7 +93,7 @@ export async function deleteSubmission(db: DB, id: number) {
   await db.delete(submissions).where(eq(submissions.id, id));
 }
 
-export type ResponseRow = { id: string; batchId: number; batch: string; submittedOn: string; answers: Answers };
+export type ResponseRow = { id: string; batchId: number; batch: string; student: string | null; submittedOn: string; answers: Answers };
 
 export async function listResponses(db: DB, level: LevelId, batchId?: number): Promise<ResponseRow[]> {
   const where = batchId ? and(eq(responses.level, level), eq(responses.batchId, batchId)) : eq(responses.level, level);
@@ -102,6 +102,7 @@ export async function listResponses(db: DB, level: LevelId, batchId?: number): P
       id: responses.id,
       batchId: responses.batchId,
       batch: batches.name,
+      student: responses.studentName,
       submittedOn: responses.submittedOn,
       answers: responses.answers,
     })

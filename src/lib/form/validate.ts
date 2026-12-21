@@ -116,7 +116,9 @@ export function validateAnswers(level: ResolvedLevel, raw: unknown, settings: Fo
         }
         if (Object.keys(out).length) answers[q.id] = out;
         const rated = Object.values(out).filter((x) => x !== SKIP).length;
-        if (incomplete.length) {
+        if (q.required && q.rowsFrom === "faculty" && q.skipLabel && rated === 0) {
+          errors[q.id] = "Please choose the faculty who taught you and rate them.";
+        } else if (incomplete.length) {
           errors[q.id] = q.skipLabel
             ? `Please finish rating, or mark “${q.skipLabel}”: ${incomplete.join(", ")}.`
             : `Please finish rating: ${incomplete.join(", ")}.`;

@@ -8,9 +8,9 @@ export function isLevelId(v: unknown): v is LevelId {
 /** Rows that come from admin settings instead of being fixed in the form. */
 export type RowSource = "subjects" | "faculty" | "activities" | "finalActivities";
 
-/** Lists the admin edits. Faculty is shared by all batches; the others can be set per batch. */
+/** Lists the admin edits. Each batch can have its own version of any of them. */
 export const LIST_KEYS = ["faculty", "subjects", "activities", "finalActivities"] as const;
-export const BATCH_LIST_KEYS = ["subjects", "activities", "finalActivities"] as const;
+export const BATCH_LIST_KEYS = ["faculty", "subjects", "activities", "finalActivities"] as const;
 export type BatchListKey = (typeof BATCH_LIST_KEYS)[number];
 /** A batch's own lists; a missing key means "use the default list". */
 export type BatchLists = Partial<Record<BatchListKey, string[]>>;
@@ -35,6 +35,11 @@ export type SingleQ = Base & {
   optionsFrom?: RowSource;
   /** Adds an "Other" option with a text box. */
   other?: string;
+  /**
+   * The admin's wording for each option of a scored question. Answers are stored as the
+   * original `options`, so scores and earlier answers don't change when the wording does.
+   */
+  optionLabels?: string[];
   /** Numeric value per option, for averages. null = not counted (e.g. "Not Attended"). */
   scores?: (number | null)[];
   /** "scale" draws the options as a horizontal Very Poor → Excellent line. */

@@ -4,6 +4,7 @@
  * version of itself (or from a fixed template, for a new question) and only the fields
  * the editor offers are copied across.
  */
+import { FACULTY_MATRIX_COLUMNS, gridColumns } from "./levels";
 import type { GridQ, Level, MatrixQ, MultiQ, Question, SingleQ, TextQ } from "./types";
 
 export const MAX_QUESTIONS = 200;
@@ -17,6 +18,8 @@ export const NEW_KINDS = [
   { kind: "multi", label: "Several choices" },
   { kind: "rating", label: "Rating (Very Poor → Excellent)" },
   { kind: "grid", label: "Rating table (rows rated 1–5)" },
+  { kind: "facultyRating", label: "Rate faculty (students choose who)" },
+  { kind: "facultyPick", label: "Choose faculty names" },
 ] as const;
 export type NewKind = (typeof NEW_KINDS)[number]["kind"];
 
@@ -35,10 +38,14 @@ export function newQuestion(kind: NewKind, id: string): Question {
       return { ...base, type: "single", options: RATING_OPTIONS, scores: [1, 2, 3, 4, 5], display: "scale" };
     case "grid":
       return { ...base, type: "grid", rowHeader: "Item", rows: ["Item 1", "Item 2"] };
+    case "facultyRating":
+      return { ...base, type: "matrix", rowHeader: "Faculty", rows: "faculty", columns: FACULTY_MATRIX_COLUMNS, skipLabel: "Has not taught me" };
+    case "facultyPick":
+      return { ...base, type: "names", count: 1, source: "faculty" };
   }
 }
 
-/** Answer choices the admin may change. Rating scales stay fixed so their scores stay comparable. */
+/** Answer choices the admin may add, remove and rename. For a rating scale only the wording can change (`optionLabels`). */
 export function optionsEditable(q: Question): q is SingleQ | MultiQ {
   return (q.type === "single" && !q.optionsFrom && !q.scores) || (q.type === "multi" && !q.optionsFrom);
 }
@@ -75,6 +82,16 @@ function departments(v: unknown): string[] | undefined {
   return out.length ? out : undefined;
 }
 
+/** New wording for a fixed number of labels: null if any is blank, repeated or missing. */
+function labels(v: unknown, count: number): string[] | null {
+  const l = list(v);
+  return l && Array.isArray(v) && v.length === count && l.length === count ? l : null;
+}
+
+function wholeNumber(v: unknown, max: number): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= max ? v : null;
+}
+
 type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -90,7 +107,6 @@ function applyEdits(base: Question, raw: Raw): Question | string {
 
   const required = raw.required === true;
   q.required = required;
-  if (q.type === "grid" && q.nameField) q.nameField = { ...q.nameField, required };
 
   const deps = departments(raw.departments);
   if (deps) q.departments = deps;
@@ -119,7 +135,95 @@ function applyEdits(base: Question, raw: Raw): Question | string {
     if (!rows) return `“${label.slice(0, 60)}” needs at least one row.`;
     q.rows = rows;
   }
+  return applyDetails(q, raw, `“${label.slice(0, 60)}”`);
+}
+
+/** The settings that belong to one type of question. The editor sends the whole question, so a missing on/off setting means off. */
+function applyDetails(q: Question, raw: Raw, name: string): Question | string {
+  const sent = (k: string) => k in raw;
+
+  if ((q.type === "single" && !q.scores) || q.type === "multi") {
+    const other = text(raw.other, 60);
+    if (other && q.options.some((o) => o.toLowerCase() === other.toLowerCase())) return `${name}: “${other}” is already one of the choices.`;
+    if (other) q.other = other;
+    else delete q.other;
+  }
+  if (q.type === "multi") {
+    if (raw.max === undefined || raw.max === null) delete q.max;
+    else {
+      const max = wholeNumber(raw.max, 60);
+      if (!max) return `${name}: the most choices allowed must be 1 or more.`;
+      q.max = max;
+    }
+  }
+  if (q.type === "single" && q.scores && Array.isArray(raw.optionLabels)) {
+    const l = labels(raw.optionLabels, q.options.length);
+    if (!l) return `${name}: every choice needs its own wording.`;
+    if (l.some((x, i) => x !== q.options[i])) q.optionLabels = l;
+    else delete q.optionLabels;
+  }
+  if (q.type === "grid") {
+    if (Array.isArray(raw.columns)) {
+      const l = labels(raw.columns, gridColumns(q).length);
+      if (!l) return `${name}: every score needs its own label.`;
+      if (q.columns || l.some((x, i) => x !== String(i + 1))) q.columns = l;
+    }
+    const na = text(raw.naLabel, 60);
+    if (na) q.naLabel = na;
+    else delete q.naLabel;
+    if (isObj(raw.nameField)) {
+      const label = text(raw.nameField.label, 80);
+      if (!label) return `${name}: the name box needs a label.`;
+      q.nameField = { label, required: q.required, ...(raw.nameField.source === "faculty" ? { source: "faculty" as const } : {}) };
+    } else delete q.nameField;
+  }
+  if (q.type === "matrix") {
+    if (sent("columns")) {
+      const cols = list(raw.columns, 12);
+      if (!cols) return `${name} needs 1 to 12 things to rate.`;
+      q.columns = cols;
+    }
+    const skip = text(raw.skipLabel, 60);
+    if (skip) q.skipLabel = skip;
+    else delete q.skipLabel;
+  }
+  if (q.type === "names") {
+    if (sent("count")) {
+      const n = wholeNumber(raw.count, 10);
+      if (!n) return `${name}: the number of names must be 1 to 10.`;
+      q.count = n;
+    }
+    if (raw.source === "faculty") q.source = "faculty";
+    else delete q.source;
+  }
+  if (q.type === "pledge" && sent("text")) {
+    const t = text(raw.text, 2000);
+    if (!t) return `${name} needs the text students agree to.`;
+    q.text = t;
+  }
+
+  if (isObj(raw.showIf) && typeof raw.showIf.q === "string") {
+    const not = typeof raw.showIf.notEquals === "string";
+    const want = text(not ? raw.showIf.notEquals : raw.showIf.equals, 200);
+    if (!want) return `${name}: choose the answer it follows.`;
+    q.showIf = { q: raw.showIf.q, ...(not ? { notEquals: want } : { equals: want }) };
+  } else delete q.showIf;
   return q;
+}
+
+/** A follow-up must come after the question it depends on, or its answer would be lost. */
+function checkFollowUps(questions: Question[]): string | null {
+  for (const [i, q] of questions.entries()) {
+    if (!q.showIf) continue;
+    const at = questions.findIndex((x) => x.id === q.showIf!.q);
+    const parent = questions[at];
+    if (!parent || parent.type !== "single") {
+      delete q.showIf; // the question it followed is gone: show it to everyone
+      continue;
+    }
+    if (at >= i) return `“${q.label.slice(0, 60)}” is a follow-up, so it must come after “${parent.label.slice(0, 60)}”.`;
+  }
+  return null;
 }
 
 /**
@@ -163,6 +267,9 @@ export function buildLevel(raw: unknown, current: Level, paper: Level): Level | 
   const short = raw.short === undefined ? current.short : text(raw.short, 40);
   if (!levelTitle || !short) return "The level needs a title and a short name.";
   if (total > MAX_QUESTIONS) return `A level can have at most ${MAX_QUESTIONS} questions.`;
+
+  const order = checkFollowUps(sections.flatMap((s) => s.questions));
+  if (order) return order;
 
   // Number the questions in each section again (follow-up and unnumbered questions stay unnumbered).
   for (const s of sections) {

@@ -176,7 +176,7 @@ function Start({
         <p className="lead">Tell us honestly how your journey is going. It takes about 10–15 minutes.</p>
         <ul className="promise">
           <li>
-            <strong>Anonymous.</strong> Your name only marks that you’ve submitted. Nobody can see which answers are yours.
+            <strong>Read by the Skillage team.</strong> Your name is saved with your answers, so the team can follow up on the issues you raise.
           </li>
           <li>
             <strong>Saved as you go.</strong> If the page closes, your answers are still here when you come back on this device.
@@ -321,6 +321,7 @@ function FeedbackForm({ data, onDone }: { data: Loaded; onDone: () => void }) {
         level: level.id,
         name,
         answers: clean,
+        named: true, // this page tells the student that the name is saved with the answers
       });
       if (ok) {
         try {
@@ -355,6 +356,9 @@ function FeedbackForm({ data, onDone }: { data: Loaded; onDone: () => void }) {
           <h1 className="form-title">{level.title}</h1>
           <p className="muted">
             {batch.name} · {today}
+          </p>
+          <p className="named-note">
+            Filling in as <strong>{name}</strong>. The Skillage admin team will see your name with your answers.
           </p>
         </div>
         <div className="progress" aria-label={`Section ${page + 1} of ${level.sections.length}`}>

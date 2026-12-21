@@ -448,3 +448,16 @@ details.card[open] summary { margin-bottom: 10px; }
 .fe-view-note { margin: -6px 0 0; }
 .fe-bulk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 34px; }
 .fe-pick { flex: none; width: 17px; height: 17px; margin-left: 8px; accent-color: var(--green); }
+
+/* Choosing faculty to rate */
+.pick { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.pick-title { margin: 0 0 10px; font-weight: 600; font-size: 14.5px; }
+.pick-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick-chip { min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--field-line); background: #fff; color: var(--ink); font: inherit; font-size: 14.5px; cursor: pointer; }
+.pick-chip:hover { border-color: var(--green); }
+.pick-chip.on { background: var(--green-soft); border-color: var(--green); color: var(--green-dark); font-weight: 600; }
+.pick-chip:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.named-note { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--green-soft); color: var(--ink); font-size: 14px; }
+.fe-pair { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.fe-pair select, .fe-pair input { width: auto; max-width: 100%; padding: 8px 10px; font-size: 15px; }
+.fe-labels { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }

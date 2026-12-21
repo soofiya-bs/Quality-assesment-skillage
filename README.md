@@ -1,6 +1,6 @@
 # Skillage Academy · Feedback Quality Record
 
-An anonymous feedback form for students, with an admin panel that shows the responses as a sheet and analyses them automatically.
+A feedback form for students, with an admin panel that shows the responses as a sheet and analyses them automatically.
 
 - **Students** open the home page, pick their batch, type their name and fill in the form for the level that is open for their batch.
 - **Admin** (one account) opens and closes levels per batch, sees who has submitted, reads every answer in a sheet, sees the analysis
@@ -9,11 +9,13 @@ An anonymous feedback form for students, with an admin panel that shows the resp
 All four levels of the paper form are included, question by question: Initial, Progress, Development and Final.
 See `src/lib/form/levels.ts`.
 
-## Anonymity
+## Student names
 
-The student's name goes into a separate "who has submitted" list (`submissions`). Answers (`responses`) carry no name, no
-link to that list, and only the date (no time), so answers can't be matched to a name by timing either. The sheet, the
-analysis and the Excel file never show names.
+Each student's name is saved with their answers, so staff can follow up on what they raise. The form says so on the start
+page and again above the questions. The admin sees the name in the sheet, in the full response and in Excel.
+
+The form used to promise that nobody could see which answers belong to whom. Feedback given then has no name stored with it
+and shows as **Anonymous**. Don't try to work out those names.
 
 ## Stack
 
@@ -59,9 +61,12 @@ npm run dev
    - under **Who sees it**, choose a department (for example "AI Integrated Digital Marketing only"). Batches of other
      departments don't get that question. Leave **All departments** ticked for everyone.
    - move questions and sections with ↑ ↓, delete them with ✕, and add new ones at the end of each section
-     (written answer, one choice, several choices, rating, rating table)
+     (written answer, one choice, several choices, rating, rating table, rate faculty, choose faculty names)
    - press **Save**. **Reset to the paper form** undoes all changes to that level.
-   Rating scales (Very Poor → Excellent and similar) keep their choices so scores stay comparable.
+   - in each question: change rating wording, score labels, table columns, the "Other" choice, the most choices allowed,
+     the declaration text, and when a follow-up question is shown. A rating table can also ask which faculty member it is
+     about (**Ask who the ratings are about** → **Choose from the faculty list**).
+   Rating scales keep the number and order of their choices so scores stay comparable.
    - **Different forms per department:** the tabs above the questions show **All questions**, **For everyone**
      (common questions) and what each department's students see. Tick questions (or **Select all shown**) and
      choose who sees them: **Everyone** or one department only. A question added while a department's tab is
@@ -72,7 +77,7 @@ npm run dev
 1. **Settings:** check the default lists: subjects and activities for the Progress level, activities & programmes for
    the Final level, and faculty (13 names from the paper). Add, rename, remove and reorder entries (↑ ↓), then **Save**.
    The order is the order students see.
-   - **One batch different?** Batches → click the batch name (or **Lists**) → **Subjects & activities** → **Change for
+   - **One batch different?** Batches → click the batch name (or **Lists**) → **Faculty, subjects & activities** → **Change for
      this batch**. That batch then uses its own list; **Use default list** switches it back. Batches with their own
      lists are marked "own lists".
    - Renaming or removing an entry never deletes answers already given: they still show in the sheet and analysis.
@@ -82,7 +87,7 @@ npm run dev
    student picks the level after entering their name, sees which levels they've already submitted, and can go straight on
    to the next one. Each student submits each level once.
 3. **Batches → numbers:** click a count to see who has submitted. "Allow resubmit" removes a name if a student made a mistake.
-4. **Responses & analysis:** choose a level and, if you like, a batch. Click a row number to read a whole response. Use
+4. **Responses & analysis:** choose a level and, if you like, a batch. Click a student's name to read their whole response. Use
    **Download Excel** for the workbook.
 5. **Responses & analysis → All levels (overall):** one score per batch, per department and for the whole academy, across
    all four levels. Every rating question belongs to one of 7 themes (Admission & counselling, Academics & syllabus,
@@ -109,7 +114,7 @@ key, its summary and answers are worked out from the statistics and marked as de
 answers there too, so you can try it right after buying credits.
 
 **What is sent to OpenAI:** the statistics the app has already worked out (scores, percentages, themes, faculty ratings) and
-the students' written comments. Student names are never sent: they're in a separate table the AI code doesn't read. A
+the students' written comments. The student names saved with the answers are never sent. A
 comment that mentions someone by name is sent as written.
 
 **Settings (Vercel → Settings → Environment Variables):**
@@ -133,13 +138,13 @@ edit `src/lib/departments.ts`.
 
 - Every question is required, written answers included (at least a couple of real characters, so "." doesn't count),
   and so is the counsellor or faculty name next to a rating table. A question that only applies after a certain answer
-  is required only when it is shown. Students can still mark "Has not taught me", "Did not attend" or "Not attended"
+  is required only when it is shown. Students can still mark "Did not attend" or "Not attended"
   where the paper allows it.
 - Life Lab ratings and questions appear only for students who answered "Yes" to attending. The internship question appears only
   if an internship was attended.
-- In the faculty tables, students can mark a faculty member "Has not taught me". In the activities table, they can mark an
+- In the faculty tables, students choose the faculty who taught them (at least one) and rate only those. In the activities table, they can mark an
   activity "Did not attend". In the Final level's activity ratings, they can choose "Not attended".
-- The date is recorded automatically. The signature line is left out because it would identify the student.
+- The date is recorded automatically. The signature line is left out because the student's name is already recorded.
 
 ## For developers
 

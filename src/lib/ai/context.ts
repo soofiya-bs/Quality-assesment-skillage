@@ -1,7 +1,7 @@
 /**
  * Turns the app's own statistics (and the students' written comments) into compact
- * text for the AI. The AI never sees raw answer rows or student names: names live in
- * a separate table that this code does not read. Numbers come from the app, so the AI
+ * text for the AI. The AI never sees raw answer rows, and the student names saved with
+ * them (`Row.student`) must never be added to this text. Numbers come from the app, so the AI
  * explains them instead of calculating them.
  */
 import { analyse, type Analysis, type Row } from "../analysis";
@@ -82,7 +82,7 @@ function levelComments(level: ResolvedLevel, rows: (Row & { level?: LevelId })[]
         const where = [withLevel ? level.short.replace(" Level", "") : "", withBatch ? r.batch : ""].filter(Boolean).join(", ");
         const prefix = `[${tag}${where ? ` · ${where}` : ""}] `;
         if (q.type === "text" && typeof r.answers[q.id] === "string") items.push(prefix + r.answers[q.id]);
-        if ("other" in q && q.other && typeof r.answers[q.id + OTHER_SUFFIX] === "string") items.push(prefix + "Other: " + r.answers[q.id + OTHER_SUFFIX]);
+        if (typeof r.answers[q.id + OTHER_SUFFIX] === "string") items.push(prefix + "Other: " + r.answers[q.id + OTHER_SUFFIX]);
       }
     }
   return items;

@@ -2,12 +2,13 @@
  * Turns raw responses into (1) sheet columns and (2) an automatic analysis.
  * Pure functions: used by the admin page and by the Excel export alike.
  */
-import { gridColumns } from "./form/levels";
+import { gridColumns, optionLabel } from "./form/levels";
 import type { Answers, ResolvedLevel, ResolvedQuestion } from "./form/types";
 import { responseScore } from "./overall";
 import { NAME_SUFFIX, OTHER_SUFFIX, SKIP } from "./form/validate";
 
-export type Row = { id: string; batch: string; submittedOn: string; answers: Answers };
+/** `student` is null for feedback given while the form was anonymous. It is never part of the analysis. */
+export type Row = { id: string; batch: string; student?: string | null; submittedOn: string; answers: Answers };
 
 type Grid = Extract<ResolvedQuestion, { type: "grid" }>;
 type Matrix = Extract<ResolvedQuestion, { type: "matrix" }>;
@@ -30,11 +31,12 @@ function rowsFor(q: Grid | Matrix, data: Row[]): string[] {
 
 export type Column = { key: string; header: string; section: string; get: (a: Answers) => string | number | null };
 
-function singleText(q: ResolvedQuestion, a: Answers): string | null {
+/** With the text typed for "Other", also when the admin has since renamed or removed that choice. */
+function singleText(q: Extract<ResolvedQuestion, { type: "single" }>, a: Answers): string | null {
   const v = a[q.id];
   if (typeof v !== "string") return null;
-  if ("other" in q && q.other && v === q.other) return `${q.other}: ${a[q.id + OTHER_SUFFIX] ?? ""}`;
-  return v;
+  const typed = a[q.id + OTHER_SUFFIX]; // only ever saved when "Other" was chosen
+  return typeof typed === "string" ? `${v}: ${typed}` : optionLabel(q, v);
 }
 
 /**
@@ -57,7 +59,17 @@ export function withAnsweredLabels(level: ResolvedLevel, data: Row[]): ResolvedL
             const v = r.answers[q.id];
             return v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : [];
           });
-          return { ...q, rows: extra(q.rows, keys) };
+          const rows = extra(q.rows, keys);
+          if (q.type === "matrix") {
+            // Columns the admin has renamed or removed keep their earlier ratings too.
+            const cols = data.flatMap((r) => {
+              const v = r.answers[q.id];
+              return v && typeof v === "object" ? Object.values(v).flatMap((c) => (c && typeof c === "object" ? Object.keys(c) : [])) : [];
+            });
+            return { ...q, rows, columns: extra(q.columns, cols) };
+          }
+          const named = !q.nameField && data.some((r) => r.answers[q.id + NAME_SUFFIX] !== undefined);
+          return { ...q, rows, ...(named ? { nameField: { label: "Name" } } : {}) };
         }
         if ((q.type === "single" && !q.scores) || q.type === "multi") {
           const picked = data
@@ -89,7 +101,9 @@ export function sheetColumns(levelIn: ResolvedLevel, data: Row[]): Column[] {
             get: (a) => {
               const v = a[q.id];
               if (!Array.isArray(v)) return null;
-              return v.map((x) => (x === q.other ? `${q.other}: ${a[q.id + OTHER_SUFFIX] ?? ""}` : x)).join("; ");
+              const text = v.join("; ");
+              const typed = a[q.id + OTHER_SUFFIX];
+              return typeof typed === "string" ? `${text}: ${typed}` : text;
             },
           });
           break;
@@ -243,7 +257,7 @@ export function analyse(levelIn: ResolvedLevel, data: Row[]): Analysis {
           const picked = values.map((a) => a[q.id]).filter((v): v is string => typeof v === "string");
           const options = all.map((label) => {
             const count = picked.filter((p) => p === label).length;
-            return { label, count, pct: pct(count, picked.length) };
+            return { label: optionLabel(q, label), count, pct: pct(count, picked.length) };
           });
           let avg: number | null = null;
           let outOf = 5;
@@ -255,7 +269,7 @@ export function analyse(levelIn: ResolvedLevel, data: Row[]): Analysis {
               scored.push({ label: shortLabel(q), question: q.label, avg: round(avg), outOf, score5: round((avg / outOf) * 5), n: nums.length });
             }
           }
-          const others = q.other ? values.map((a) => a[q.id + OTHER_SUFFIX]).filter((x): x is string => typeof x === "string") : [];
+          const others = values.map((a) => a[q.id + OTHER_SUFFIX]).filter((x): x is string => typeof x === "string");
           items.push({ kind: "choice", q, answered: picked.length, options, avg: avg === null ? null : round(avg), outOf, others });
           break;
         }
@@ -268,7 +282,7 @@ export function analyse(levelIn: ResolvedLevel, data: Row[]): Analysis {
               return { label, count, pct: pct(count, lists.length) };
             })
             .sort((a, b) => b.count - a.count);
-          const others = q.other ? values.map((a) => a[q.id + OTHER_SUFFIX]).filter((x): x is string => typeof x === "string") : [];
+          const others = values.map((a) => a[q.id + OTHER_SUFFIX]).filter((x): x is string => typeof x === "string");
           items.push({ kind: "multi", q, answered: lists.length, options, others });
           break;
         }
@@ -425,8 +439,8 @@ function highlights(sections: Analysis["sections"], total: number): string[] {
           const q = it.q as Extract<ResolvedQuestion, { type: "single" }>;
           const max = it.outOf;
           const positive = it.options
-            .filter((o) => {
-              const sc = q.scores?.[q.options.indexOf(o.label)];
+            .filter((_, i) => {
+              const sc = q.scores?.[i];
               return sc != null && sc >= max - 1;
             })
             .reduce((x, o) => x + o.count, 0);

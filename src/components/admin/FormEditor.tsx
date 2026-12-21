@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { forDepartment } from "@/lib/form/levels";
+import { forDepartment, gridColumns, optionLabel } from "@/lib/form/levels";
 import { listSource, NEW_KINDS, newQuestion, optionsEditable, rowsEditable, type NewKind } from "@/lib/form/edit";
 import type { Level, Question } from "@/lib/form/types";
 import { api } from "./api";
@@ -357,7 +357,7 @@ export function FormEditor({
                 remove={() => removeQ(q.id)}
                 update={(fn) => updateQ(q.id, fn)}
                 setOptions={(o) => setOptions(q.id, o)}
-                parent={q.showIf ? byId.get(q.showIf.q) : undefined}
+                before={all.slice(0, all.findIndex((x) => x.id === q.id))}
                 departments={departments}
               />
               ),
@@ -401,7 +401,7 @@ function QuestionCard({
   remove,
   update,
   setOptions,
-  parent,
+  before,
   departments,
 }: {
   picked: boolean;
@@ -415,7 +415,8 @@ function QuestionCard({
   remove: () => void;
   update: (fn: (q: EditQ) => EditQ) => void;
   setOptions: (o: string[]) => void;
-  parent?: EditQ;
+  /** The questions above this one: a follow-up can depend on any of them. */
+  before: EditQ[];
   departments: string[];
 }) {
   const src = listSource(q);
@@ -521,12 +522,7 @@ function QuestionCard({
             ))}
           </fieldset>
 
-          {q.showIf && (
-            <p className="muted small">
-              Follow-up: shown only when “{parent?.label ?? "an earlier question"}” is answered{" "}
-              {q.showIf.equals !== undefined ? `“${q.showIf.equals}”` : `anything but “${q.showIf.notEquals}”`}.
-            </p>
-          )}
+          <FollowUp q={q} before={before} update={update} />
 
           {src ? (
             <p className="muted small">
@@ -541,22 +537,201 @@ function QuestionCard({
               <ItemsEditor items={q.options} setItems={setOptions} noun="Choice" />
             </div>
           )}
-          {q.type === "single" && q.scores && (
-            <p className="muted small">
-              Rating scale: {q.options.join(" → ")}. The choices stay fixed so scores can be compared across batches.
-            </p>
-          )}
           {rowsEditable(q) && (
             <div className="fe-field">
               <span>Rows to rate</span>
               <ItemsEditor items={q.rows} setItems={(rows) => update((x) => ({ ...x, rows }) as EditQ)} noun="Row" />
             </div>
           )}
-          {q.type === "matrix" && <p className="muted small">Columns: {q.columns.join(", ")}.</p>}
-          {q.type === "grid" && q.columns && <p className="muted small">Columns: {q.columns.join(", ")}.</p>}
+          <Details q={q} update={update} />
         </div>
       )}
     </li>
   );
 }
 
+
+/** "Show this question only when an earlier one-choice question has a certain answer." */
+function FollowUp({ q, before, update }: { q: EditQ; before: EditQ[]; update: (fn: (q: EditQ) => EditQ) => void }) {
+  const parents = before.filter((p): p is Extract<EditQ, { type: "single" }> => p.type === "single");
+  const parent = parents.find((p) => p.id === q.showIf?.q);
+  if (!parents.length && !q.showIf) return null;
+  const not = q.showIf?.notEquals !== undefined;
+  const want = q.showIf?.notEquals ?? q.showIf?.equals ?? "";
+  const setShow = (id: string, isNot: boolean, answer: string) =>
+    update((x) => ({ ...x, showIf: { q: id, ...(isNot ? { notEquals: answer } : { equals: answer }) } }) as EditQ);
+  return (
+    <div className="fe-field">
+      <span>When to show it</span>
+      <div className="fe-pair">
+        <select
+          aria-label="When to show it"
+          value={q.showIf ? q.showIf.q : ""}
+          onChange={(e) => {
+            const p = parents.find((x) => x.id === e.target.value);
+            if (p) setShow(p.id, false, p.options[0]);
+            else
+              update((x) => {
+                const { showIf: _s, ...rest } = x;
+                return rest as EditQ;
+              });
+          }}
+        >
+          <option value="">Always</option>
+          {q.showIf && !parent && <option value={q.showIf.q}>Only after a question that is now below this one</option>}
+          {parents.map((p) => (
+            <option key={p.id} value={p.id}>
+              Only after: {p.label.length > 60 ? p.label.slice(0, 57) + "…" : p.label}
+            </option>
+          ))}
+        </select>
+        {parent && (
+          <>
+            <select aria-label="Condition" value={not ? "not" : "is"} onChange={(e) => setShow(parent.id, e.target.value === "not", want)}>
+              <option value="is">is answered</option>
+              <option value="not">is answered anything but</option>
+            </select>
+            <select aria-label="Answer" value={want} onChange={(e) => setShow(parent.id, not, e.target.value)}>
+              {[...parent.options, ...(parent.other ? [parent.other] : [])].map((o) => (
+                <option key={o} value={o}>
+                  {optionLabel(parent, o)}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Renames a fixed number of labels (a rating scale), keeping their order and scores. */
+function LabelsEditor({ title, items, setItems }: { title: string; items: string[]; setItems: (next: string[]) => void }) {
+  return (
+    <div className="fe-field">
+      <span>{title}</span>
+      <div className="fe-labels">
+        {items.map((it, i) => (
+          <input key={i} type="text" maxLength={120} value={it} aria-label={`${title} ${i + 1}`} onChange={(e) => setItems(items.map((x, j) => (j === i ? e.target.value : x)))} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** A setting that is switched on with a tick box and then has its own wording. */
+function OptionalText({ label, value, fallback, onChange }: { label: string; value?: string; fallback: string; onChange: (v: string | undefined) => void }) {
+  return (
+    <div className="fe-pair">
+      <label className="fe-check">
+        <input type="checkbox" checked={value !== undefined} onChange={(e) => onChange(e.target.checked ? fallback : undefined)} />
+        {label}
+      </label>
+      {value !== undefined && <input type="text" maxLength={60} value={value} aria-label={`${label}: wording`} onChange={(e) => onChange(e.target.value)} />}
+    </div>
+  );
+}
+
+/** The settings that belong to one type of question. */
+function Details({ q, update }: { q: EditQ; update: (fn: (q: EditQ) => EditQ) => void }) {
+  const patch = (p: Record<string, unknown>) => update((x) => ({ ...x, ...p }) as EditQ);
+  switch (q.type) {
+    case "single":
+      return q.scores ? (
+        <>
+          <LabelsEditor title="Wording of the rating choices" items={q.options.map((o) => optionLabel(q, o))} setItems={(optionLabels) => patch({ optionLabels })} />
+          <p className="muted small">The number and order of the choices stay the same, so scores can be compared across batches.</p>
+        </>
+      ) : (
+        <OptionalText label="Add a choice with a text box" value={q.other} fallback="Other" onChange={(other) => patch({ other })} />
+      );
+    case "multi":
+      return (
+        <>
+          <OptionalText label="Add a choice with a text box" value={q.other} fallback="Other" onChange={(other) => patch({ other })} />
+          <div className="fe-pair">
+            <label className="fe-check">
+              <input type="checkbox" checked={q.max !== undefined} onChange={(e) => patch({ max: e.target.checked ? 3 : undefined })} />
+              Limit how many they can choose
+            </label>
+            {q.max !== undefined && <NumberBox label="Most choices allowed" value={q.max} max={60} onChange={(max) => patch({ max })} />}
+          </div>
+        </>
+      );
+    case "grid":
+      return (
+        <>
+          <LabelsEditor title="Score labels, lowest to highest" items={gridColumns(q)} setItems={(columns) => patch({ columns })} />
+          <OptionalText label="Let students mark a row as not applicable" value={q.naLabel} fallback="Not applicable" onChange={(naLabel) => patch({ naLabel })} />
+          <div className="fe-field">
+            <span>Ask who the ratings are about</span>
+            <div className="fe-pair">
+              <select
+                aria-label="Ask who the ratings are about"
+                value={!q.nameField ? "none" : q.nameField.source ?? "typed"}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  patch({
+                    nameField:
+                      v === "none" ? undefined : { label: q.nameField?.label ?? (v === "faculty" ? "Faculty Name" : "Name"), ...(v === "faculty" ? { source: "faculty" } : {}) },
+                  });
+                }}
+              >
+                <option value="none">Don’t ask</option>
+                <option value="faculty">Choose from the faculty list</option>
+                <option value="typed">Type a name</option>
+              </select>
+              {q.nameField && (
+                <input type="text" maxLength={80} value={q.nameField.label} aria-label="Label of the name box" onChange={(e) => patch({ nameField: { ...q.nameField, label: e.target.value } })} />
+              )}
+            </div>
+          </div>
+        </>
+      );
+    case "matrix":
+      return (
+        <>
+          <div className="fe-field">
+            <span>What to rate from 1 to 5</span>
+            <ItemsEditor items={q.columns} setItems={(columns) => patch({ columns })} noun="Item" />
+          </div>
+          {q.rows === "faculty" && q.skipLabel ? (
+            <p className="muted small">Students choose the faculty who taught them, and rate only those.</p>
+          ) : (
+            <OptionalText
+              label={q.rows === "faculty" ? "Let students choose who to rate" : "Let students skip a row"}
+              value={q.skipLabel}
+              fallback={q.rows === "faculty" ? "Has not taught me" : "Not applicable"}
+              onChange={(skipLabel) => patch({ skipLabel })}
+            />
+          )}
+        </>
+      );
+    case "names":
+      return (
+        <div className="fe-pair">
+          <span className="small">How many names</span>
+          <NumberBox label="How many names" value={q.count} max={10} onChange={(count) => patch({ count })} />
+          <select aria-label="Where the names come from" value={q.source ?? "typed"} onChange={(e) => patch({ source: e.target.value === "faculty" ? "faculty" : undefined })}>
+            <option value="faculty">Choose from the faculty list</option>
+            <option value="typed">Type the names</option>
+          </select>
+        </div>
+      );
+    case "pledge":
+      return (
+        <label className="fe-field">
+          <span>Text students agree to</span>
+          <textarea rows={3} maxLength={2000} value={q.text} onChange={(e) => patch({ text: e.target.value })} />
+        </label>
+      );
+    default:
+      return null;
+  }
+}
+
+function NumberBox({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (n: number) => void }) {
+  return (
+    <input type="number" min={1} max={max} value={value} aria-label={label} onChange={(e) => onChange(Math.max(1, Math.min(max, Math.round(Number(e.target.value) || 1))))} />
+  );
+}

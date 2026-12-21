@@ -49,7 +49,7 @@ const CLASSROOM_ROWS = [
   "Device availability",
 ];
 
-const FACULTY_MATRIX_COLUMNS = [
+export const FACULTY_MATRIX_COLUMNS = [
   "Teaching",
   "Communication",
   "Approachability",
@@ -997,7 +997,7 @@ function fixFollowUps(sections: ResolvedSection[]): ResolvedSection[] {
     s.questions = s.questions.map((q) => {
       if (!q.showIf) return q;
       const parent = byId.get(q.showIf.q);
-      const options = parent && "options" in parent ? parent.options : null;
+      const options = parent && "options" in parent ? [...parent.options, ...(parent.other ? [parent.other] : [])] : null;
       const want = q.showIf.equals ?? q.showIf.notEquals;
       const ok = parent && (!options || want === undefined || options.includes(want));
       if (ok) return q;
@@ -1010,6 +1010,11 @@ function fixFollowUps(sections: ResolvedSection[]): ResolvedSection[] {
 
 export function allQuestions(level: ResolvedLevel): ResolvedQuestion[] {
   return level.sections.flatMap((s) => s.questions);
+}
+
+/** The wording to show for a stored single-choice answer. */
+export function optionLabel(q: { options: string[]; optionLabels?: string[] }, value: string): string {
+  return q.optionLabels?.[q.options.indexOf(value)] ?? value;
 }
 
 /** Score columns for a grid: labels and their numeric values. */

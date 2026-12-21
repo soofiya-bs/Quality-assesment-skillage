@@ -19,9 +19,9 @@ function safeName(name: string, used: Set<string>): string {
 function responsesSheet(wb: ExcelJS.Workbook, name: string, level: ResolvedLevel, rows: Row[], all: Row[]) {
   const ws = wb.addWorksheet(name, { views: [{ state: "frozen", xSplit: 2, ySplit: 2 }] });
   const cols = sheetColumns(level, all);
-  const sectionRow = ws.addRow(["", "", "", ...cols.map((c) => c.section)]);
-  const header = ws.addRow(["#", "Date", "Batch", ...cols.map((c) => c.header)]);
-  rows.forEach((r, i) => ws.addRow([i + 1, r.submittedOn, r.batch, ...cols.map((c) => c.get(r.answers) ?? "")]));
+  const sectionRow = ws.addRow(["", "", "", "", ...cols.map((c) => c.section)]);
+  const header = ws.addRow(["#", "Student", "Date", "Batch", ...cols.map((c) => c.header)]);
+  rows.forEach((r, i) => ws.addRow([i + 1, r.student ?? "Anonymous", r.submittedOn, r.batch, ...cols.map((c) => c.get(r.answers) ?? "")]));
 
   sectionRow.font = { bold: true, color: { argb: "FF128A72" } };
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };
@@ -29,15 +29,16 @@ function responsesSheet(wb: ExcelJS.Workbook, name: string, level: ResolvedLevel
   header.height = 90;
   header.eachCell((c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } }));
   ws.getColumn(1).width = 6;
-  ws.getColumn(2).width = 12;
-  ws.getColumn(3).width = 14;
+  ws.getColumn(2).width = 24;
+  ws.getColumn(3).width = 12;
+  ws.getColumn(4).width = 14;
   cols.forEach((c, i) => {
-    const col = ws.getColumn(i + 4);
+    const col = ws.getColumn(i + 5);
     const isText = rows.some((r) => typeof c.get(r.answers) === "string" && String(c.get(r.answers)).length > 40);
     col.width = isText ? 50 : 18;
     col.alignment = { wrapText: true, vertical: "top" };
   });
-  if (rows.length) ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: cols.length + 3 } };
+  if (rows.length) ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: cols.length + 4 } };
 }
 
 function analysisSheet(wb: ExcelJS.Workbook, name: string, level: ResolvedLevel, a: Analysis) {

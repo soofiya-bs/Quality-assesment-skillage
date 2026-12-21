@@ -49,8 +49,8 @@ export const batches = pgTable("batches", {
 });
 
 /**
- * Who has submitted (for the completion list). Deliberately has no link to
- * `responses`, and only a date, so answers cannot be traced back to a name.
+ * Who has submitted: the completion list, and what stops a second submission.
+ * Feedback given before names were shown with answers can't be matched to this list.
  */
 export const submissions = pgTable(
   "submissions",
@@ -67,7 +67,7 @@ export const submissions = pgTable(
   (t) => [uniqueIndex("submissions_once").on(t.batchId, t.level, t.nameKey)],
 );
 
-/** The anonymous answers. */
+/** The answers. */
 export const responses = pgTable(
   "responses",
   {
@@ -76,6 +76,11 @@ export const responses = pgTable(
       .notNull()
       .references(() => batches.id, { onDelete: "restrict" }),
     level: text("level").notNull(),
+    /**
+     * Shown to the admin with the answers. Null for feedback given while the form promised
+     * anonymity: those students were told nobody could see which answers were theirs.
+     */
+    studentName: text("student_name"),
     answers: jsonb("answers").notNull(),
     submittedOn: date("submitted_on").notNull(),
   },

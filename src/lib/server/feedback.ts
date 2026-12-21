@@ -69,7 +69,7 @@ export type SubmitResult =
 
 export async function submitFeedback(
   db: DB,
-  input: { batchId: unknown; level: unknown; name: unknown; answers: unknown },
+  input: { batchId: unknown; level: unknown; name: unknown; answers: unknown; named?: unknown },
   date: string,
 ): Promise<SubmitResult> {
   const batch = await findOpenBatch(db, input.batchId);
@@ -89,12 +89,16 @@ export async function submitFeedback(
     return { ok: false, status: 400, error: "Some answers are missing.", errors };
   }
 
+  // The form sends `named` only when it told the student that their name is saved with the answers.
+  // A page opened before that change still promises anonymity, so its answers are saved without a name.
+  const studentName = input.named === true ? who.name : null;
+
   try {
     await db.transaction(async (tx) => {
       await tx
         .insert(submissions)
         .values({ batchId: batch.id, level: levelId, studentName: who.name, nameKey: who.key, submittedOn: date });
-      await tx.insert(responses).values({ id: randomUUID(), batchId: batch.id, level: levelId, answers, submittedOn: date });
+      await tx.insert(responses).values({ id: randomUUID(), batchId: batch.id, level: levelId, studentName, answers, submittedOn: date });
     });
   } catch (err) {
     const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code;

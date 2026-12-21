@@ -47,7 +47,7 @@ export default async function SettingsPage() {
           field="faculty"
           noun="Faculty member"
           title="Faculty"
-          help="Used in the faculty rating tables and the faculty name lists, for all batches."
+          help="Used in the faculty rating tables and the faculty name lists. A batch can have its own list on its page."
           initial={s.faculty}
         />
       </div>

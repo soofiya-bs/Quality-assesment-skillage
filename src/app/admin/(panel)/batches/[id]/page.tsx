@@ -34,15 +34,24 @@ export default async function CompletionPage({ params, searchParams }: Props) {
             ← Batches
           </Link>
           <h1>{batch.name}</h1>
-          <p className="muted">This batch’s subjects and activities, and who has submitted feedback.</p>
+          <p className="muted">This batch’s faculty, subjects and activities, and who has submitted feedback.</p>
         </div>
       </div>
-      <h2 className="section-title" id="lists">Subjects & activities</h2>
+      <h2 className="section-title" id="lists">Faculty, subjects & activities</h2>
       <p className="muted">
         This batch uses the default lists from Settings unless you change a list here. Changes reach students straight
         away.
       </p>
       <div className="two-col">
+        <BatchListEditor
+          batchId={id}
+          field="faculty"
+          noun="Faculty member"
+          title="Faculty"
+          help="The names this batch’s students choose from in every faculty question."
+          defaults={defaults.faculty}
+          own={own.faculty ?? null}
+        />
         <BatchListEditor
           batchId={id}
           field="subjects"
@@ -73,8 +82,8 @@ export default async function CompletionPage({ params, searchParams }: Props) {
       </div>
       <h2 className="section-title">Who has submitted</h2>
       <p className="muted">
-        Names only, so you can follow up with students who haven’t filled it in. Names are stored separately and are
-        never linked to the answers.
+        So you can follow up with students who haven’t filled it in. To read a student’s answers, open{" "}
+        <Link href={`/admin/responses?level=${level}&batch=${id}`}>Responses & analysis</Link>.
       </p>
       <div className="tabs">
         {levelNames(defaults).map((l) => (
