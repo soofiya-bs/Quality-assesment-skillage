@@ -2,9 +2,9 @@
  * Turns raw responses into (1) sheet columns and (2) an automatic analysis.
  * Pure functions: used by the admin page and by the Excel export alike.
  */
-import { gridColumns, optionLabel } from "./form/levels";
+import { gridColumns, optionLabel, withRetiredChoices } from "./form/levels";
 import type { Answers, ResolvedLevel, ResolvedQuestion } from "./form/types";
-import { responseScore } from "./overall";
+import { responseScore, scoringLookup } from "./overall";
 import { NAME_SUFFIX, OTHER_SUFFIX, SKIP } from "./form/validate";
 
 /** `student` is null for feedback given while the form was anonymous. It is never part of the analysis. */
@@ -70,6 +70,13 @@ export function withAnsweredLabels(level: ResolvedLevel, data: Row[]): ResolvedL
           }
           const named = !q.nameField && data.some((r) => r.answers[q.id + NAME_SUFFIX] !== undefined);
           return { ...q, rows, ...(named ? { nameField: { label: "Name" } } : {}) };
+        }
+        if (q.type === "single" && q.scores) {
+          // Choices the admin removed keep their score for the answers already given.
+          const full = withRetiredChoices(q);
+          const missing = [...new Set(data.map((r) => r.answers[q.id]))].filter((v): v is string => typeof v === "string" && !full.options.includes(v));
+          if (!missing.length) return full;
+          return { ...full, options: [...full.options, ...missing], scores: [...full.scores!, ...missing.map(() => null)], optionLabels: [...full.options.map((o) => optionLabel(full, o)), ...missing] };
         }
         if ((q.type === "single" && !q.scores) || q.type === "multi") {
           const picked = data
@@ -243,6 +250,7 @@ function shortLabel(q: ResolvedQuestion) {
 export function analyse(levelIn: ResolvedLevel, data: Row[]): Analysis {
   const level = withAnsweredLabels(levelIn, data);
   const total = data.length;
+  const lookup = scoringLookup(level.sections.flatMap((s) => s.questions));
   const scored: ScoredItem[] = [];
   const facultyAgg = new Map<string, number[]>();
   const sections: Analysis["sections"] = [];
@@ -385,7 +393,7 @@ export function analyse(levelIn: ResolvedLevel, data: Row[]): Analysis {
   const batchCount = new Map<string, number>();
   for (const r of data) {
     batchCount.set(r.batch, (batchCount.get(r.batch) ?? 0) + 1);
-    const sc = responseScore(r.answers);
+    const sc = responseScore(r.answers, lookup);
     if (sc !== null) batchMap.set(r.batch, [...(batchMap.get(r.batch) ?? []), sc]);
   }
   const byBatch = [...batchCount.entries()]
@@ -394,7 +402,7 @@ export function analyse(levelIn: ResolvedLevel, data: Row[]): Analysis {
       return { batch, n, score5: m === null ? null : round(m) };
     })
     .sort((a, b) => a.batch.localeCompare(b.batch));
-  const allScores = data.map((r) => responseScore(r.answers)).filter((x): x is number => x !== null);
+  const allScores = data.map((r) => responseScore(r.answers, lookup)).filter((x): x is number => x !== null);
   const overall = mean(allScores);
 
   const minN = total >= 10 ? 3 : 1;

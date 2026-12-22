@@ -2,7 +2,7 @@
 
 A feedback form for students, with an admin panel that shows the responses as a sheet and analyses them automatically.
 
-- **Students** open the home page, pick their batch, type their name and fill in the form for the level that is open for their batch.
+- **Students** open the home page, pick their batch, type their name (required, at least 3 letters) and fill in the form for the level that is open for their batch.
 - **Admin** (one account) opens and closes levels per batch, sees who has submitted, reads every answer in a sheet, sees the analysis
   under it, and downloads Excel: one tab per batch, with an **Analysis** tab at the end.
 
@@ -63,10 +63,14 @@ npm run dev
    - move questions and sections with ↑ ↓, delete them with ✕, and add new ones at the end of each section
      (written answer, one choice, several choices, rating, rating table, rate faculty, choose faculty names)
    - press **Save**. **Reset to the paper form** undoes all changes to that level.
-   - in each question: change rating wording, score labels, table columns, the "Other" choice, the most choices allowed,
+   - **Choices and rows can come from a list:** under "Answer choices" or "Rows to rate", pick **Typed in here** or
+     **From the Faculty list** (or Subjects, Activities…). The list's names are shown right there; change them in Settings.
+   - **Rating choices:** add, remove, reorder and rename them and set each one's score (0–10, or "not counted").
+     Removing or renaming a choice keeps the answers already given, with their score.
+   - in each question: change score labels, table columns, the "Other" choice, the most choices allowed,
      the declaration text, and when a follow-up question is shown. A rating table can also ask which faculty member it is
      about (**Ask who the ratings are about** → **Choose from the faculty list**).
-   Rating scales keep the number and order of their choices so scores stay comparable.
+   Rating tables (rows rated 1–5) keep their number of score columns, so earlier ratings keep their meaning.
    - **Different forms per department:** the tabs above the questions show **All questions**, **For everyone**
      (common questions) and what each department's students see. Tick questions (or **Select all shown**) and
      choose who sees them: **Everyone** or one department only. A question added while a department's tab is

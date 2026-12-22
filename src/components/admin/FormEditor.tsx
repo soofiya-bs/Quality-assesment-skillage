@@ -3,15 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { forDepartment, gridColumns, optionLabel } from "@/lib/form/levels";
-import { listSource, NEW_KINDS, newQuestion, optionsEditable, rowsEditable, type NewKind } from "@/lib/form/edit";
-import type { Level, Question } from "@/lib/form/types";
+import { MAX_SCORE, NEW_KINDS, newQuestion, optionsEditable, type Choice, type NewKind } from "@/lib/form/edit";
+import type { Level, Question, RowSource } from "@/lib/form/types";
 import { api } from "./api";
 import { ItemsEditor } from "./SettingsForms";
 
-type EditQ = Question & { kind?: NewKind };
+/** `choices` holds a rating question's choices while they are being edited (see `applyChoices`). */
+type EditQ = Question & { kind?: NewKind; choices?: Choice[] };
+type Lists = Record<RowSource, string[]>;
 type EditSection = { title: string; questions: EditQ[] };
 
-const LIST_NAMES: Record<string, string> = {
+const LIST_NAMES: Record<RowSource, string> = {
   subjects: "Subjects",
   activities: "Activities (Progress Level)",
   finalActivities: "Activities & programmes (Final Level)",
@@ -39,8 +41,11 @@ export function FormEditor({
   level,
   edited,
   departments,
+  lists,
 }: {
   level: Level;
+  /** The default lists from Settings, shown under questions that use them. */
+  lists: Lists;
   /** Whether the admin has changed this level before (otherwise it is the paper form). */
   edited: boolean;
   departments: string[];
@@ -359,6 +364,7 @@ export function FormEditor({
                 setOptions={(o) => setOptions(q.id, o)}
                 before={all.slice(0, all.findIndex((x) => x.id === q.id))}
                 departments={departments}
+                lists={lists}
               />
               ),
             )}
@@ -403,6 +409,7 @@ function QuestionCard({
   setOptions,
   before,
   departments,
+  lists,
 }: {
   picked: boolean;
   togglePick: () => void;
@@ -418,8 +425,8 @@ function QuestionCard({
   /** The questions above this one: a follow-up can depend on any of them. */
   before: EditQ[];
   departments: string[];
+  lists: Lists;
 }) {
-  const src = listSource(q);
   const deps = q.departments ?? [];
   const setDeps = (next: string[]) =>
     update((x) => {
@@ -524,24 +531,37 @@ function QuestionCard({
 
           <FollowUp q={q} before={before} update={update} />
 
-          {src ? (
-            <p className="muted small">
-              {q.type === "grid" || q.type === "matrix" ? "Rows" : "Choices"} come from the <strong>{LIST_NAMES[src] ?? src}</strong> list: edit
-              it in Settings, or per batch on the batch page.
-            </p>
-          ) : null}
-
           {optionsEditable(q) && (
-            <div className="fe-field">
-              <span>Answer choices</span>
-              <ItemsEditor items={q.options} setItems={setOptions} noun="Choice" />
-            </div>
+            <Source
+              title="Answer choices"
+              noun="Choice"
+              from={q.optionsFrom}
+              items={q.options}
+              lists={lists}
+              setFrom={(f) =>
+                update((x) => {
+                  const y = { ...x } as EditQ & { optionsFrom?: RowSource; options: string[] };
+                  if (f) y.optionsFrom = f;
+                  else {
+                    if (y.optionsFrom) y.options = [...lists[y.optionsFrom]];
+                    delete y.optionsFrom;
+                  }
+                  return y;
+                })
+              }
+              setItems={setOptions}
+            />
           )}
-          {rowsEditable(q) && (
-            <div className="fe-field">
-              <span>Rows to rate</span>
-              <ItemsEditor items={q.rows} setItems={(rows) => update((x) => ({ ...x, rows }) as EditQ)} noun="Row" />
-            </div>
+          {(q.type === "grid" || q.type === "matrix") && (
+            <Source
+              title={q.type === "matrix" && q.rows === "faculty" ? "Who is rated" : "Rows to rate"}
+              noun="Row"
+              from={typeof q.rows === "string" ? q.rows : undefined}
+              items={typeof q.rows === "string" ? lists[q.rows] : q.rows}
+              lists={lists}
+              setFrom={(f) => update((x) => ({ ...x, rows: f ?? (typeof (x as { rows: unknown }).rows === "string" ? [...lists[(x as { rows: RowSource }).rows]] : (x as { rows: string[] }).rows) }) as EditQ)}
+              setItems={(rows) => update((x) => ({ ...x, rows }) as EditQ)}
+            />
           )}
           <Details q={q} update={update} />
         </div>
@@ -638,10 +658,7 @@ function Details({ q, update }: { q: EditQ; update: (fn: (q: EditQ) => EditQ) =>
   switch (q.type) {
     case "single":
       return q.scores ? (
-        <>
-          <LabelsEditor title="Wording of the rating choices" items={q.options.map((o) => optionLabel(q, o))} setItems={(optionLabels) => patch({ optionLabels })} />
-          <p className="muted small">The number and order of the choices stay the same, so scores can be compared across batches.</p>
-        </>
+        <ScoredChoices q={q} update={update} />
       ) : (
         <OptionalText label="Add a choice with a text box" value={q.other} fallback="Other" onChange={(other) => patch({ other })} />
       );
@@ -733,5 +750,128 @@ function Details({ q, update }: { q: EditQ; update: (fn: (q: EditQ) => EditQ) =>
 function NumberBox({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (n: number) => void }) {
   return (
     <input type="number" min={1} max={max} value={value} aria-label={label} onChange={(e) => onChange(Math.max(1, Math.min(max, Math.round(Number(e.target.value) || 1))))} />
+  );
+}
+
+/** Where a question's choices or rows come from: typed here, or one of the lists in Settings. */
+function Source({
+  title,
+  noun,
+  from,
+  items,
+  lists,
+  setFrom,
+  setItems,
+}: {
+  title: string;
+  noun: string;
+  from?: RowSource;
+  items: string[];
+  lists: Lists;
+  setFrom: (f: RowSource | undefined) => void;
+  setItems: (next: string[]) => void;
+}) {
+  return (
+    <div className="fe-field">
+      <span>{title}</span>
+      <div className="fe-pair">
+        <select aria-label={`${title}: where they come from`} value={from ?? ""} onChange={(e) => setFrom((e.target.value || undefined) as RowSource | undefined)}>
+          <option value="">Typed in here</option>
+          {(Object.keys(LIST_NAMES) as RowSource[]).map((k) => (
+            <option key={k} value={k}>
+              From the {LIST_NAMES[k]} list
+            </option>
+          ))}
+        </select>
+      </div>
+      {from ? (
+        <div className="fe-list">
+          <ol className="fe-list-items">
+            {lists[from].map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ol>
+          <p className="muted small">
+            Students see the {LIST_NAMES[from]} list ({lists[from].length}). Change it in{" "}
+            <a href={`/admin/settings#${from}`} target="_blank" rel="noreferrer">
+              Settings
+            </a>
+            ; a batch with its own list (on its batch page) sees that one instead.
+          </p>
+        </div>
+      ) : (
+        <ItemsEditor items={items} setItems={setItems} noun={noun} />
+      )}
+    </div>
+  );
+}
+
+/** A rating question's choices: wording, order, score, add and remove. */
+function ScoredChoices({ q, update }: { q: Extract<EditQ, { type: "single" }>; update: (fn: (q: EditQ) => EditQ) => void }) {
+  const choices: Choice[] = q.choices ?? q.options.map((o, i) => ({ value: o, label: optionLabel(q, o), score: q.scores?.[i] ?? null }));
+  const set = (next: Choice[]) => update((x) => ({ ...x, choices: next }) as EditQ);
+  const at = (i: number, p: Partial<Choice>) => set(choices.map((c, j) => (j === i ? { ...c, ...p } : c)));
+  const move = (i: number, d: number) => {
+    const next = [...choices];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    set(next);
+  };
+  return (
+    <div className="fe-field">
+      <span>Answer choices and their scores</span>
+      <ol className="fe-choices">
+        {choices.map((c, i) => (
+          <li key={i}>
+            <input type="text" maxLength={120} value={c.label} aria-label={`Choice ${i + 1}`} onChange={(e) => at(i, { label: e.target.value })} />
+            <label className="fe-score">
+              Score
+              <input
+                type="number"
+                min={0}
+                max={MAX_SCORE}
+                value={c.score ?? ""}
+                disabled={c.score === null}
+                aria-label={`Score of choice ${i + 1}`}
+                onChange={(e) => at(i, { score: Math.max(0, Math.min(MAX_SCORE, Math.round(Number(e.target.value) || 0))) })}
+              />
+            </label>
+            <label className="fe-check small">
+              <input type="checkbox" checked={c.score === null} onChange={(e) => at(i, { score: e.target.checked ? null : 1 })} />
+              Not counted
+            </label>
+            <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up" title="Move up">
+              ↑
+            </button>
+            <button type="button" className="icon-btn" disabled={i === choices.length - 1} onClick={() => move(i, 1)} aria-label="Move down" title="Move down">
+              ↓
+            </button>
+            <button
+              type="button"
+              className="icon-btn danger"
+              disabled={choices.length <= 2}
+              onClick={() => set(choices.filter((_, j) => j !== i))}
+              aria-label={`Remove ${c.label}`}
+              title="Remove"
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="fe-pair">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          disabled={choices.length >= 15}
+          onClick={() => set([...choices, { label: "", score: Math.max(0, ...choices.map((c) => c.score ?? 0)) + 1 }])}
+        >
+          + Add choice
+        </button>
+      </div>
+      <p className="muted small">
+        The score counts in the averages (higher = better). Renaming or removing a choice keeps the answers already given, with their
+        score.
+      </p>
+    </div>
   );
 }

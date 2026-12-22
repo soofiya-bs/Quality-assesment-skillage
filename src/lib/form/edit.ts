@@ -4,8 +4,8 @@
  * version of itself (or from a fixed template, for a new question) and only the fields
  * the editor offers are copied across.
  */
-import { FACULTY_MATRIX_COLUMNS, gridColumns } from "./levels";
-import type { GridQ, Level, MatrixQ, MultiQ, Question, SingleQ, TextQ } from "./types";
+import { FACULTY_MATRIX_COLUMNS, gridColumns, optionLabel } from "./levels";
+import { isRowSource, type GridQ, type Level, type MatrixQ, type MultiQ, type Question, type SingleQ, type TextQ } from "./types";
 
 export const MAX_QUESTIONS = 200;
 export const MAX_MIN_LENGTH = 2000;
@@ -47,7 +47,7 @@ export function newQuestion(kind: NewKind, id: string): Question {
 
 /** Answer choices the admin may add, remove and rename. For a rating scale only the wording can change (`optionLabels`). */
 export function optionsEditable(q: Question): q is SingleQ | MultiQ {
-  return (q.type === "single" && !q.optionsFrom && !q.scores) || (q.type === "multi" && !q.optionsFrom);
+  return (q.type === "single" && !q.scores) || q.type === "multi";
 }
 
 /** Rows the admin may change here (rows that come from a Settings list are edited there). */
@@ -120,7 +120,13 @@ function applyEdits(base: Question, raw: Raw): Question | string {
     else return `Minimum characters must be a whole number from 1 to ${Math.min(MAX_MIN_LENGTH, max)}.`;
   }
 
-  if (optionsEditable(q) && raw.options !== undefined) {
+  // Choices or rows can come from a list (Faculty, Subjects…) or be typed for this question.
+  if (optionsEditable(q)) {
+    if (isRowSource(raw.optionsFrom)) q.optionsFrom = raw.optionsFrom;
+    else if (raw.optionsFrom === null || raw.optionsFrom === "") delete q.optionsFrom;
+  }
+  if ((q.type === "grid" || q.type === "matrix") && isRowSource(raw.rows)) q.rows = raw.rows;
+  if (optionsEditable(q) && raw.options !== undefined && !q.optionsFrom) {
     const opts = list(raw.options);
     if (!opts) return `“${label.slice(0, 60)}” needs at least one answer choice.`;
     q.options = opts;
@@ -130,7 +136,7 @@ function applyEdits(base: Question, raw: Raw): Question | string {
       if (q.max && q.max > opts.length) q.max = opts.length;
     }
   }
-  if (rowsEditable(q) && raw.rows !== undefined) {
+  if ((q.type === "grid" || q.type === "matrix") && Array.isArray(raw.rows)) {
     const rows = list(raw.rows);
     if (!rows) return `“${label.slice(0, 60)}” needs at least one row.`;
     q.rows = rows;
@@ -156,7 +162,10 @@ function applyDetails(q: Question, raw: Raw, name: string): Question | string {
       q.max = max;
     }
   }
-  if (q.type === "single" && q.scores && Array.isArray(raw.optionLabels)) {
+  if (q.type === "single" && q.scores && Array.isArray(raw.choices)) {
+    const err = applyChoices(q, raw.choices, name);
+    if (err) return err;
+  } else if (q.type === "single" && q.scores && Array.isArray(raw.optionLabels)) {
     const l = labels(raw.optionLabels, q.options.length);
     if (!l) return `${name}: every choice needs its own wording.`;
     if (l.some((x, i) => x !== q.options[i])) q.optionLabels = l;
@@ -209,6 +218,49 @@ function applyDetails(q: Question, raw: Raw, name: string): Question | string {
     q.showIf = { q: raw.showIf.q, ...(not ? { notEquals: want } : { equals: want }) };
   } else delete q.showIf;
   return q;
+}
+
+export const MAX_SCORE = 10;
+export type Choice = { value?: string; label: string; score: number | null };
+
+/**
+ * The choices of a rating question: wording, order, score, and which ones are shown. A choice
+ * keeps its stored value when it is renamed, so earlier answers and their scores stay right.
+ * A removed choice is kept out of sight (`retiredChoices`) for the answers already given to it.
+ */
+function applyChoices(q: SingleQ, raw: unknown[], name: string): string | null {
+  const known = new Map<string, number | null>(q.options.map((o, i) => [o, q.scores?.[i] ?? null]));
+  for (const c of q.retiredChoices ?? []) if (!known.has(c.value)) known.set(c.value, c.score);
+  const options: string[] = [];
+  const labels: string[] = [];
+  const scores: (number | null)[] = [];
+  const seen = new Set<string>();
+  for (const c of raw) {
+    if (!isObj(c)) return "Bad choice.";
+    const label = text(c.label, 120);
+    if (!label) return `${name}: every choice needs its wording.`;
+    const value = typeof c.value === "string" && known.has(c.value) ? c.value : label;
+    if (seen.has(value.toLowerCase()) || seen.has(label.toLowerCase())) return `${name}: “${label}” appears twice.`;
+    seen.add(value.toLowerCase());
+    seen.add(label.toLowerCase());
+    const score = c.score === null ? null : typeof c.score === "number" && Number.isInteger(c.score) && c.score >= 0 && c.score <= MAX_SCORE ? c.score : NaN;
+    if (Number.isNaN(score)) return `${name}: a score must be a whole number from 0 to ${MAX_SCORE}, or “not counted”.`;
+    options.push(value);
+    labels.push(label);
+    scores.push(score);
+  }
+  if (options.length < 2 || options.length > 15) return `${name} needs 2 to 15 choices.`;
+  if (!scores.some((s) => s !== null && s > 0)) return `${name}: at least one choice needs a score above 0.`;
+  const before = new Map((q.retiredChoices ?? []).map((c) => [c.value, c]));
+  q.options.forEach((o, i) => before.set(o, { value: o, label: optionLabel(q, o), score: q.scores?.[i] ?? null }));
+  const retired = [...before.values()].filter((c) => !options.includes(c.value));
+  q.options = options;
+  q.scores = scores;
+  if (labels.some((l, i) => l !== options[i])) q.optionLabels = labels;
+  else delete q.optionLabels;
+  if (retired.length) q.retiredChoices = retired;
+  else delete q.retiredChoices;
+  return null;
 }
 
 /** A follow-up must come after the question it depends on, or its answer would be lost. */

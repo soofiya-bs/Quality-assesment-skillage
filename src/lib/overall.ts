@@ -3,8 +3,8 @@
  * the whole academy. Every rating question belongs to one theme, so different
  * levels (which ask different questions) can be compared on the same footing.
  */
-import { gridColumns, levelNames, LEVELS, type LevelName } from "./form/levels";
-import type { Answers, LevelId, Question } from "./form/types";
+import { gridColumns, levelNames, LEVELS, withRetiredChoices, type LevelName } from "./form/levels";
+import type { Answers, FormSettings, LevelId, Question, ResolvedQuestion } from "./form/types";
 import { LEVEL_IDS } from "./form/types";
 
 export const THEMES: { name: string; questions: string[] }[] = [
@@ -27,11 +27,28 @@ const THEME_OF = new Map(THEMES.flatMap((t) => t.questions.map((q) => [q, t.name
 const QUESTION = new Map<string, Question>(LEVELS.flatMap((l) => l.sections.flatMap((s) => s.questions.map((q) => [q.id, q] as const))));
 const FACULTY_MATRICES = ["p_fac_matrix", "d_fac_matrix"];
 
+type Lookup = (id: string) => Question | ResolvedQuestion | undefined;
+const paperLookup: Lookup = (id) => QUESTION.get(id);
+
+/**
+ * Finds the question to score an answer with: the admin's edited version when there is one
+ * (its choices and scores may have changed), otherwise the paper form's.
+ */
+export function scoringLookup(questions: (Question | ResolvedQuestion)[]): Lookup {
+  const mine = new Map(questions.map((q) => [q.id, q.type === "single" ? withRetiredChoices(q) : q] as const));
+  return (id) => mine.get(id) ?? QUESTION.get(id);
+}
+
+/** The lookup for every level the admin has edited. */
+export function formsLookup(forms: FormSettings["forms"]): Lookup {
+  return scoringLookup(Object.values(forms ?? {}).flatMap((l) => (l ? [...l.sections.flatMap((s) => s.questions), ...(l.retired ?? [])] : [])));
+}
+
 const round = (n: number) => Math.round(n * 100) / 100;
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 /** Every rating in one answer, scaled to 0–5. */
-function scaledScores(q: Question, v: unknown): number[] {
+function scaledScores(q: Question | ResolvedQuestion, v: unknown): number[] {
   if (q.type === "grid" && v && typeof v === "object") {
     const outOf = gridColumns(q).length;
     return Object.values(v as Record<string, number>).filter((n) => typeof n === "number" && n > 0).map((n) => (n / outOf) * 5);
@@ -50,11 +67,11 @@ function scaledScores(q: Question, v: unknown): number[] {
 }
 
 /** One response → its average per theme (/5). */
-export function themeScores(answers: Answers): Record<string, number> {
+export function themeScores(answers: Answers, lookup: Lookup = paperLookup): Record<string, number> {
   const out: Record<string, number> = {};
   for (const t of THEMES) {
     const xs = t.questions.flatMap((id) => {
-      const q = QUESTION.get(id);
+      const q = lookup(id);
       return q ? scaledScores(q, answers[id]) : [];
     });
     const m = mean(xs);
@@ -64,8 +81,8 @@ export function themeScores(answers: Answers): Record<string, number> {
 }
 
 /** One response → one score (/5): the average of its theme scores, so no single big table dominates. */
-export function responseScore(answers: Answers): number | null {
-  return mean(Object.values(themeScores(answers)));
+export function responseScore(answers: Answers, lookup: Lookup = paperLookup): number | null {
+  return mean(Object.values(themeScores(answers, lookup)));
 }
 
 export type OverallRow = { batch: string; department: string; level: LevelId; answers: Answers };
@@ -84,8 +101,8 @@ export type GroupStat = {
   department?: string;
 };
 
-function groupStat(name: string, rows: OverallRow[]): GroupStat {
-  const perResponse = rows.map((r) => ({ r, themes: themeScores(r.answers) }));
+function groupStat(name: string, rows: OverallRow[], lookup: Lookup): GroupStat {
+  const perResponse = rows.map((r) => ({ r, themes: themeScores(r.answers, lookup) }));
   const overallScores = perResponse.map((p) => mean(Object.values(p.themes))).filter((x): x is number => x !== null);
 
   const byLevel = Object.fromEntries(
@@ -133,12 +150,14 @@ export function analyseOverall(
   rows: OverallRow[],
   allBatches: { name: string; department: string }[] = [],
   levels: LevelName[] = levelNames(),
+  forms?: FormSettings["forms"],
 ): OverallAnalysis {
-  const whole = groupStat("Whole Skillage", rows);
+  const lookup = formsLookup(forms);
+  const whole = groupStat("Whole Skillage", rows, lookup);
 
   const deptNames = [...new Set([...allBatches.map((b) => b.department), ...rows.map((r) => r.department)])].sort();
   const departments = deptNames.map((d) => {
-    const s = groupStat(d, rows.filter((r) => r.department === d));
+    const s = groupStat(d, rows.filter((r) => r.department === d), lookup);
     s.batches = new Set([...allBatches.filter((b) => b.department === d).map((b) => b.name), ...rows.filter((r) => r.department === d).map((r) => r.batch)]).size;
     return s;
   });
@@ -147,7 +166,7 @@ export function analyseOverall(
     a.localeCompare(b, undefined, { numeric: true }),
   );
   const batches = batchNames.map((b) => {
-    const s = groupStat(b, rows.filter((r) => r.batch === b));
+    const s = groupStat(b, rows.filter((r) => r.batch === b), lookup);
     s.department = allBatches.find((x) => x.name === b)?.department ?? rows.find((r) => r.batch === b)?.department;
     return s;
   });

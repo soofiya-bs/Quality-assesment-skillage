@@ -3,7 +3,7 @@
  * paper's order and wording. Every question is required (see `mandatory` below); a
  * question that only applies after a certain answer (showIf) is required only when shown.
  */
-import type { Answers, BatchLists, FormSettings, Level, LevelId, Question, ResolvedLevel, ResolvedQuestion, ResolvedSection } from "./types";
+import type { Answers, BatchLists, FormSettings, Level, LevelId, Question, ResolvedLevel, ResolvedQuestion, ResolvedSection, SingleQ } from "./types";
 import { BATCH_LIST_KEYS } from "./types";
 
 export const DEFAULT_FACULTY = [
@@ -1010,6 +1010,21 @@ function fixFollowUps(sections: ResolvedSection[]): ResolvedSection[] {
 
 export function allQuestions(level: ResolvedLevel): ResolvedQuestion[] {
   return level.sections.flatMap((s) => s.questions);
+}
+
+/**
+ * A scored question with the choices the admin removed added back at the end, so answers
+ * given to them still count with their score. Used for analysis, never for the student form.
+ */
+export function withRetiredChoices<T extends { options: string[]; optionLabels?: string[]; scores?: (number | null)[]; retiredChoices?: SingleQ["retiredChoices"] }>(q: T): T {
+  const extra = (q.retiredChoices ?? []).filter((c) => !q.options.includes(c.value));
+  if (!extra.length || !q.scores) return q;
+  return {
+    ...q,
+    options: [...q.options, ...extra.map((c) => c.value)],
+    scores: [...q.scores, ...extra.map((c) => c.score)],
+    optionLabels: [...q.options.map((o) => optionLabel(q, o)), ...extra.map((c) => c.label ?? c.value)],
+  };
 }
 
 /** The wording to show for a stored single-choice answer. */

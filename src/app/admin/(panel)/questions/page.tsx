@@ -29,7 +29,7 @@ export default async function QuestionsPage({ searchParams }: Props) {
           <h1>Questions</h1>
           <p className="muted">
             Rename each level, and edit, add, reorder and delete its questions. Make a question required, set a minimum number of
-            characters for a written answer, or show it to one department only. Changes reach students straight away
+            characters for a written answer, or show it to one department only. Choices and rows can be typed in, or taken from the Faculty, Subjects or Activities list. Changes reach students straight away
             after you press Save. Answers already collected are never changed.
           </p>
         </div>
@@ -42,7 +42,13 @@ export default async function QuestionsPage({ searchParams }: Props) {
           </Link>
         ))}
       </div>
-      <FormEditor key={levelId} level={level} edited={!!settings.forms?.[levelId]} departments={departments} />
+      <FormEditor
+        key={levelId}
+        level={level}
+        edited={!!settings.forms?.[levelId]}
+        departments={departments}
+        lists={{ faculty: settings.faculty, subjects: settings.subjects, activities: settings.activities, finalActivities: settings.finalActivities }}
+      />
     </>
   );
 }

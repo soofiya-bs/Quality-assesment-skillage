@@ -461,3 +461,11 @@ details.card[open] summary { margin-bottom: 10px; }
 .fe-pair { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .fe-pair select, .fe-pair input { width: auto; max-width: 100%; padding: 8px 10px; font-size: 15px; }
 .fe-labels { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.fe-list { display: grid; gap: 6px; }
+.fe-list-items { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fe-list-items li { padding: 4px 10px; border-radius: 999px; background: var(--green-soft); font-size: 13.5px; }
+.fe-choices { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fe-choices li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fe-choices li > input[type="text"] { flex: 1 1 200px; min-width: 0; }
+.fe-score { display: flex; gap: 6px; align-items: center; font-size: 13.5px; color: var(--ink-2); }
+.fe-score input { width: 70px; }

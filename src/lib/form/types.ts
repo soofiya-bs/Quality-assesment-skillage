@@ -8,6 +8,10 @@ export function isLevelId(v: unknown): v is LevelId {
 /** Rows that come from admin settings instead of being fixed in the form. */
 export type RowSource = "subjects" | "faculty" | "activities" | "finalActivities";
 
+export function isRowSource(v: unknown): v is RowSource {
+  return v === "subjects" || v === "faculty" || v === "activities" || v === "finalActivities";
+}
+
 /** Lists the admin edits. Each batch can have its own version of any of them. */
 export const LIST_KEYS = ["faculty", "subjects", "activities", "finalActivities"] as const;
 export const BATCH_LIST_KEYS = ["faculty", "subjects", "activities", "finalActivities"] as const;
@@ -42,6 +46,8 @@ export type SingleQ = Base & {
   optionLabels?: string[];
   /** Numeric value per option, for averages. null = not counted (e.g. "Not Attended"). */
   scores?: (number | null)[];
+  /** Scored choices the admin removed: students no longer see them, earlier answers keep their score. */
+  retiredChoices?: { value: string; label?: string; score: number | null }[];
   /** "scale" draws the options as a horizontal Very Poor → Excellent line. */
   display?: "list" | "scale";
 };

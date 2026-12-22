@@ -101,7 +101,7 @@ export function ListEditor({ field, title, help, initial, noun = "Entry" }: { fi
   }
 
   return (
-    <div className="card pad">
+    <div className="card pad" id={field}>
       <h3>{title}</h3>
       <p className="muted small">{help}</p>
       <ItemsEditor items={items} setItems={(n) => (setItems(n), setMsg(null))} noun={noun} />

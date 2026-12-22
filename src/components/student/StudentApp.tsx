@@ -153,7 +153,8 @@ function Start({
     e.preventDefault();
     setError("");
     if (!batchId) return setError("Please select your batch.");
-    if (name.trim().length < 2) return setError("Please enter your full name.");
+    if (!name.trim()) return setError("Your name is required. Please enter your full name.");
+    if ((name.match(/\p{L}/gu) ?? []).length < 3) return setError("Please enter your full name (at least 3 letters).");
     setBusy(true);
     try {
       const { ok, data } = await post("/api/form", { batchId: Number(batchId), name });
@@ -190,7 +191,9 @@ function Start({
         ) : (
           <>
             <label className="field">
-              <span>Batch</span>
+              <span>
+                Batch <span className="req" aria-hidden>*</span>
+              </span>
               <select value={batchId} onChange={(e) => setBatchId(e.target.value)} required>
                 <option value="">Select your batch</option>
                 {batches.map((b) => (
@@ -201,16 +204,21 @@ function Start({
               </select>
             </label>
             <label className="field">
-              <span>Your name</span>
+              <span>
+                Your full name <span className="req" aria-hidden>*</span>
+              </span>
               <input
                 type="text"
                 autoComplete="name"
                 maxLength={80}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Full name"
+                placeholder="Full name (required)"
                 required
+                aria-required="true"
+                aria-invalid={!!shownError && !name.trim()}
               />
+              <small className="muted">Required, so the team can follow up with you.</small>
             </label>
             {shownError && (
               <p className="form-error" role="alert">

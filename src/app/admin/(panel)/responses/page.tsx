@@ -65,6 +65,7 @@ export default async function ResponsesPage({ searchParams }: Props) {
       await listAllResponses(db),
       batches.map((b) => ({ name: b.name, department: b.department })),
       names,
+      saved.forms,
     );
     return (
       <>

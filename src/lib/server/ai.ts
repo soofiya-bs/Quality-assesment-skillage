@@ -31,7 +31,7 @@ export async function buildScope(db: DB, level: LevelId | "all", batchId?: numbe
 
   if (level === "all") {
     const [rows, batches] = await Promise.all([listAllResponses(db), listBatches(db)]);
-    const overall = analyseOverall(rows, batches.map((b) => ({ name: b.name, department: b.department })), levelNames(settings));
+    const overall = analyseOverall(rows, batches.map((b) => ({ name: b.name, department: b.department })), levelNames(settings), settings.forms);
     const comments = LEVEL_IDS.map((l) => {
       const mine = rows.filter((r) => r.level === l);
       return { level: viewLevel(l, settings, null, mine), rows: mine };

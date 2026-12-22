@@ -50,8 +50,9 @@ export async function submittedLevels(db: DB, batchId: number, key: string): Pro
 
 export function checkName(raw: unknown): { name: string; key: string } | { error: string } {
   const name = typeof raw === "string" ? normaliseName(raw).slice(0, 80) : "";
-  if (name.length < 2) return { error: "Please enter your full name." };
-  if (!/\p{L}/u.test(name)) return { error: "Please enter your name using letters." };
+  // The name is required: staff use it to follow up on what the student raises.
+  if (!name) return { error: "Your name is required. Please enter your full name." };
+  if ((name.match(/\p{L}/gu) ?? []).length < 3) return { error: "Please enter your full name (at least 3 letters)." };
   return { name, key: nameKey(name) };
 }
 

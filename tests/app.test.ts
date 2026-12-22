@@ -16,7 +16,7 @@ import { createBatch, deleteBatch, listAllResponses, listBatches, listResponses,
 import { inferDepartment } from "../src/lib/departments";
 import { analyseOverall, responseScore, THEMES } from "../src/lib/overall";
 import { buildOverallWorkbook } from "../src/lib/excel";
-import { openBatches, submittedLevels, submitFeedback } from "../src/lib/server/feedback";
+import { checkName, openBatches, submittedLevels, submitFeedback } from "../src/lib/server/feedback";
 import { ask, buildScope, cleanHistory, savedSummary, summarise } from "../src/lib/server/ai";
 import { AiError } from "../src/lib/ai/openai";
 import { buildLevel } from "../src/lib/form/edit";
@@ -696,6 +696,67 @@ describe("submitting and analysing (database)", () => {
     assert.ok(rate?.type === "matrix" && rate.rows.length === DEFAULT_FACULTY.length && rate.columns.join() === "Clarity");
     const first = paper.sections[0].questions[0].id;
     assert.match(String(edited(first, { showIf: { q: "p_fac_overall", equals: "Good" } })), /must come after/);
+  });
+
+  it("lets the admin take choices or rows from the faculty list, or type them in", () => {
+    const paper = getLevel("final");
+    const save = (change: Record<string, Record<string, unknown>>, extra: Record<string, unknown>[] = []) =>
+      buildLevel(
+        JSON.parse(JSON.stringify({ sections: paper.sections.map((s, i) => ({ ...s, questions: [...s.questions.map((q) => ({ ...q, ...(change[q.id] ?? {}) })), ...(i ? [] : extra)] })) })),
+        paper,
+        paper,
+      );
+    const l = save({ f_teaching: { rows: "faculty" } }, [{ id: "c_bestteacher", kind: "single", label: "Best teacher?", required: true, options: ["x"], optionsFrom: "faculty" }]);
+    assert.ok(typeof l !== "string", String(l));
+    const r = allQuestions(resolveLevel("final", { ...settings, forms: { final: l } }));
+    const grid = r.find((q) => q.id === "f_teaching");
+    const pick = r.find((q) => q.id === "c_bestteacher");
+    assert.ok(grid?.type === "grid" && grid.rows.join() === DEFAULT_FACULTY.join());
+    assert.ok(pick?.type === "single" && pick.options.join() === DEFAULT_FACULTY.join());
+    // Back to typed rows.
+    const back = buildLevel(JSON.parse(JSON.stringify({ sections: l.sections.map((s) => ({ ...s, questions: s.questions.map((q) => (q.id === "f_teaching" ? { ...q, rows: ["A", "B"] } : q)) })) })), l, paper);
+    assert.ok(typeof back !== "string");
+    assert.deepEqual(allQuestions(resolveLevel("final", { ...settings, forms: { final: back } })).find((q) => q.id === "f_teaching")!.type === "grid" && (allQuestions(resolveLevel("final", { ...settings, forms: { final: back } })).find((q) => q.id === "f_teaching") as { rows: string[] }).rows, ["A", "B"]);
+  });
+
+  it("lets the admin add, remove, rename and re-score rating choices, keeping earlier answers and their scores", () => {
+    const paper = getLevel("final");
+    const q = paper.sections.flatMap((s) => s.questions).find((x) => x.id === "f_overall");
+    assert.ok(q?.type === "single" && q.scores);
+    const before = resolveLevel("final", settings);
+    const answers = fill(before);
+    answers.f_overall = q.options[q.options.length - 1]; // the best choice
+    const row = { id: "1", batch: "B", submittedOn: "2026-12-22", answers };
+    const scoreBefore = analyse(before, [row]).overall5;
+
+    // Remove the best choice, rename another, add a new one.
+    const choices = q.options.slice(0, -1).map((o, i) => ({ value: o, label: i === 0 ? "Really poor" : o, score: q.scores![i] }));
+    choices.push({ label: "Outstanding", score: Math.max(...q.scores.filter((x): x is number => x !== null)) } as (typeof choices)[number]);
+    const l = buildLevel(JSON.parse(JSON.stringify({ sections: paper.sections.map((s) => ({ ...s, questions: s.questions.map((x) => (x.id === "f_overall" ? { ...x, choices } : x)) })) })), paper, paper);
+    assert.ok(typeof l !== "string", String(l));
+    const forms = { final: l };
+    const after = resolveLevel("final", { ...settings, forms });
+    const shown = allQuestions(after).find((x) => x.id === "f_overall");
+    assert.ok(shown?.type === "single");
+    assert.ok(!shown.options.includes(answers.f_overall as string), "the removed choice is no longer offered");
+    assert.ok(shown.options.includes("Outstanding"));
+    // The earlier answer still shows and still counts the same.
+    assert.equal(sheetColumns(after, [row]).find((c) => c.key === "f_overall")!.get(answers), answers.f_overall);
+    assert.equal(analyse(after, [row]).overall5, scoreBefore);
+    const overall = analyseOverall([{ batch: "B", department: "D", level: "final", answers }], [], undefined, forms);
+    assert.equal(overall.whole.overall, analyseOverall([{ batch: "B", department: "D", level: "final", answers }]).whole.overall);
+    // Bad input is refused.
+    const bad = (c: unknown) => buildLevel(JSON.parse(JSON.stringify({ sections: paper.sections.map((s) => ({ ...s, questions: s.questions.map((x) => (x.id === "f_overall" ? { ...x, choices: c } : x)) })) })), paper, paper);
+    assert.equal(typeof bad([{ label: "Only one", score: 1 }]), "string");
+    assert.equal(typeof bad([{ label: "A", score: 1 }, { label: "a", score: 2 }]), "string");
+    assert.equal(typeof bad([{ label: "A", score: 99 }, { label: "B", score: 2 }]), "string");
+  });
+
+  it("requires the student's name", async () => {
+    for (const n of ["", "   ", "A", "Al", "12 34"]) assert.ok("error" in checkName(n), n);
+    assert.ok(!("error" in checkName("Asha K")));
+    const res = await submitFeedback(db, { batchId: batchA, level: "final", name: "  ", answers: {} }, "2026-12-22");
+    assert.equal(!res.ok && res.status, 400);
   });
 
   it("does not delete a batch that has feedback", async () => {
