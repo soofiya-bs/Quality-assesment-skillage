@@ -64,7 +64,7 @@ npm run dev
      (written answer, one choice, several choices, rating, rating table, rate faculty, choose faculty names)
    - press **Save**. **Reset to the paper form** undoes all changes to that level.
    - **Choices and rows can come from a list:** under "Answer choices" or "Rows to rate", pick **Typed in here** or
-     **From the Faculty list** (or Subjects, Activities…). The list's names are shown right there; change them in Settings.
+     **From the Faculty list** (or Subjects, Activities…). The list's names are shown right there, with an **Edit** button (the same list as in Settings).
    - **Rating choices:** add, remove, reorder and rename them and set each one's score (0–10, or "not counted").
      Removing or renaming a choice keeps the answers already given, with their score.
    - in each question: change score labels, table columns, the "Other" choice, the most choices allowed,

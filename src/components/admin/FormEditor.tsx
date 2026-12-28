@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { forDepartment, gridColumns, optionLabel } from "@/lib/form/levels";
 import { MAX_SCORE, NEW_KINDS, newQuestion, optionsEditable, type Choice, type NewKind } from "@/lib/form/edit";
 import type { Level, Question, RowSource } from "@/lib/form/types";
@@ -11,6 +11,11 @@ import { ItemsEditor } from "./SettingsForms";
 /** `choices` holds a rating question's choices while they are being edited (see `applyChoices`). */
 type EditQ = Question & { kind?: NewKind; choices?: Choice[] };
 type Lists = Record<RowSource, string[]>;
+/** The lists from Settings, and a way to save one from inside a question. Returns an error message, or null. */
+const ListsContext = createContext<{ lists: Lists; saveList: (key: RowSource, items: string[]) => Promise<string | null> }>({
+  lists: { faculty: [], subjects: [], activities: [], finalActivities: [] },
+  saveList: async () => "Not available.",
+});
 type EditSection = { title: string; questions: EditQ[] };
 
 const LIST_NAMES: Record<RowSource, string> = {
@@ -41,7 +46,7 @@ export function FormEditor({
   level,
   edited,
   departments,
-  lists,
+  lists: savedLists,
 }: {
   level: Level;
   /** The default lists from Settings, shown under questions that use them. */
@@ -60,6 +65,15 @@ export function FormEditor({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [lists, setLists] = useState<Lists>(savedLists);
+  useEffect(() => setLists(savedLists), [savedLists]);
+  // The page isn't reloaded after this, so unsaved question edits stay as they are.
+  const saveList = async (key: RowSource, items: string[]) => {
+    const res = await api("PUT", "/api/admin/settings", { [key]: items });
+    if (!res.ok) return res.error ?? "Could not save.";
+    setLists((l) => ({ ...l, [key]: items }));
+    return null;
+  };
   const dirty =
     JSON.stringify(sections) !== JSON.stringify(initial) || names.title !== level.title || names.short !== level.short;
 
@@ -197,6 +211,7 @@ export function FormEditor({
   };
 
   return (
+    <ListsContext value={{ lists, saveList }}>
     <div className="form-editor">
       <div className="fe-bar">
         <span className="muted small">
@@ -392,6 +407,7 @@ export function FormEditor({
         )}
       </div>
     </div>
+    </ListsContext>
   );
 }
 
@@ -698,11 +714,15 @@ function Details({ q, update }: { q: EditQ; update: (fn: (q: EditQ) => EditQ) =>
                 <option value="faculty">Choose from the faculty list</option>
                 <option value="typed">Type a name</option>
               </select>
-              {q.nameField && (
-                <input type="text" maxLength={80} value={q.nameField.label} aria-label="Label of the name box" onChange={(e) => patch({ nameField: { ...q.nameField, label: e.target.value } })} />
-              )}
             </div>
+            {q.nameField?.source === "faculty" && <ListPanel from="faculty" />}
           </div>
+          {q.nameField && (
+            <label className="fe-field">
+              <span>Heading students see above the {q.nameField.source === "faculty" ? "faculty dropdown" : "name box"} (not a faculty name)</span>
+              <input type="text" maxLength={80} value={q.nameField.label} onChange={(e) => patch({ nameField: { ...q.nameField, label: e.target.value } })} />
+            </label>
+          )}
         </>
       );
     case "matrix":
@@ -726,6 +746,7 @@ function Details({ q, update }: { q: EditQ; update: (fn: (q: EditQ) => EditQ) =>
       );
     case "names":
       return (
+        <div className="fe-field">
         <div className="fe-pair">
           <span className="small">How many names</span>
           <NumberBox label="How many names" value={q.count} max={10} onChange={(count) => patch({ count })} />
@@ -733,6 +754,8 @@ function Details({ q, update }: { q: EditQ; update: (fn: (q: EditQ) => EditQ) =>
             <option value="faculty">Choose from the faculty list</option>
             <option value="typed">Type the names</option>
           </select>
+        </div>
+        {q.source === "faculty" && <ListPanel from="faculty" />}
         </div>
       );
     case "pledge":
@@ -785,20 +808,7 @@ function Source({
         </select>
       </div>
       {from ? (
-        <div className="fe-list">
-          <ol className="fe-list-items">
-            {lists[from].map((x) => (
-              <li key={x}>{x}</li>
-            ))}
-          </ol>
-          <p className="muted small">
-            Students see the {LIST_NAMES[from]} list ({lists[from].length}). Change it in{" "}
-            <a href={`/admin/settings#${from}`} target="_blank" rel="noreferrer">
-              Settings
-            </a>
-            ; a batch with its own list (on its batch page) sees that one instead.
-          </p>
-        </div>
+        <ListPanel from={from} />
       ) : (
         <ItemsEditor items={items} setItems={setItems} noun={noun} />
       )}
@@ -871,6 +881,60 @@ function ScoredChoices({ q, update }: { q: Extract<EditQ, { type: "single" }>; u
       <p className="muted small">
         The score counts in the averages (higher = better). Renaming or removing a choice keeps the answers already given, with their
         score.
+      </p>
+    </div>
+  );
+}
+
+/** The names in a list, with a button to change them right here. */
+function ListPanel({ from }: { from: RowSource }) {
+  const { lists, saveList } = useContext(ListsContext);
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const name = LIST_NAMES[from];
+
+  async function save() {
+    const items = (draft ?? []).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+    if (new Set(items.map((x) => x.toLowerCase())).size !== items.length) return setMsg({ ok: false, text: "A name appears twice." });
+    setBusy(true);
+    const err = await saveList(from, items);
+    setBusy(false);
+    setMsg(err ? { ok: false, text: err } : { ok: true, text: `${name} list saved.` });
+    if (!err) setDraft(null);
+  }
+
+  return (
+    <div className="fe-list">
+      {draft ? (
+        <ItemsEditor items={draft} setItems={(n) => (setDraft(n), setMsg(null))} noun={from === "faculty" ? "Faculty member" : "Entry"} />
+      ) : (
+        <ol className="fe-list-items" aria-label={`${name} list`}>
+          {lists[from].map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ol>
+      )}
+      <div className="fe-pair">
+        {draft ? (
+          <>
+            <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={busy}>
+              Save {name} list
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => (setDraft(null), setMsg(null))} disabled={busy}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => (setDraft([...lists[from]]), setMsg(null))}>
+            Edit {name} list
+          </button>
+        )}
+        {msg && <span className={msg.ok ? "ok-text" : "err-text"}>{msg.text}</span>}
+      </div>
+      <p className="muted small">
+        Students choose from these {lists[from].length}. The list is shared by every question that uses it; a batch with its own list (on its
+        batch page) keeps that one.
       </p>
     </div>
   );
