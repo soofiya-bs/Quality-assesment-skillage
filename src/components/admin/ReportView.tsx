@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { composeReport, reportTitle, runs, type Block, type Narrative, type Person, type Report, type ReportDetails } from "@/lib/report";
-import { createGoogleDoc, googleToken, loadGoogle } from "@/lib/google-docs";
 import { api } from "./api";
 
-type Msg = { ok: boolean; text: string; link?: string };
+type Msg = { ok: boolean; text: string };
 const EMPTY: Person = { name: "", role: "" };
 
 export function ReportView({
@@ -14,7 +13,6 @@ export function ReportView({
   details: saved,
   date: today,
   ai,
-  googleClientId,
 }: {
   batchId: number;
   report: Report;
@@ -22,8 +20,6 @@ export function ReportView({
   /** yyyy-mm-dd */
   date: string;
   ai: boolean;
-  /** Set up in Vercel: turns on creating the Google Doc in one click. */
-  googleClientId: string | null;
 }) {
   const [students, setStudents] = useState(saved.students ? String(saved.students) : "");
   const [preparedBy, setPreparedBy] = useState<Person>(saved.preparedBy);
@@ -32,11 +28,6 @@ export function ReportView({
   const [narrative, setNarrative] = useState<Narrative | null>(null);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<Msg | null>(null);
-  const page = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (googleClientId) loadGoogle();
-  }, [googleClientId]);
 
   const count = Number(students);
   const details = useMemo<ReportDetails>(
@@ -73,39 +64,16 @@ export function ReportView({
       setBusy("");
     }
   };
-  const makeFile = async () => (await import("@/lib/report-docx")).reportBlob(blocks, title);
-
-  const oneClick = run("google", async () => {
-    const token = await googleToken(googleClientId!); // first, while the click still allows a new window
+  const exportDoc = run("file", async () => {
     await save();
-    const link = await createGoogleDoc(token, title, await makeFile());
-    window.open(link, "_blank", "noopener");
-    return { ok: true, text: "The Google Doc is in your Google Drive.", link };
-  });
-
-  const copy = run("copy", async () => {
-    const node = page.current!;
-    try {
-      await navigator.clipboard.write([
-        new ClipboardItem({ "text/html": new Blob([node.innerHTML], { type: "text/html" }), "text/plain": new Blob([node.innerText], { type: "text/plain" }) }),
-      ]);
-    } catch {
-      if (!copySelection(node)) throw new Error("Your browser blocked copying. Use “Download file” instead and open it in Google Docs.");
-    }
-    window.open("https://docs.new", "_blank", "noopener");
-    await save();
-    return { ok: true, text: "Copied. In the new Google Doc, press Ctrl + V to paste the report." };
-  });
-
-  const download = run("file", async () => {
-    const url = URL.createObjectURL(await makeFile());
+    const { reportBlob } = await import("@/lib/report-docx");
+    const url = URL.createObjectURL(await reportBlob(blocks, title));
     const a = document.createElement("a");
     a.href = url;
     a.download = `Quality Check Feedback Report - ${report.batch} - ${report.levelName}.docx`.replace(/[\\/:*?"<>]+/g, "-");
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    await save();
-    return { ok: true, text: "Downloaded. Upload it to Google Drive and open it with Google Docs to edit it there." };
+    return { ok: true, text: "Exported. You’ll find the document in your downloads." };
   });
 
   const write = run("ai", async () => {
@@ -157,17 +125,8 @@ export function ReportView({
         {missing.length > 0 && <p className="muted small">Still to fill in: {missing.join(", ")}. Anything left empty shows as a blank line in the report.</p>}
 
         <div className="report-actions">
-          {googleClientId ? (
-            <button className="btn btn-primary" disabled={!!busy} onClick={oneClick}>
-              {busy === "google" ? "Creating…" : "Create Google Doc"}
-            </button>
-          ) : (
-            <button className="btn btn-primary" disabled={!!busy} onClick={copy}>
-              {busy === "copy" ? "Copying…" : "Copy & open Google Docs"}
-            </button>
-          )}
-          <button className="btn btn-ghost" disabled={!!busy} onClick={download}>
-            {busy === "file" ? "Preparing…" : "Download file"}
+          <button className="btn btn-primary" disabled={!!busy} onClick={exportDoc}>
+            {busy === "file" ? "Exporting…" : "Export as Doc"}
           </button>
           {ai && (
             <button className="btn btn-ghost" disabled={!!busy} onClick={write}>
@@ -192,18 +151,13 @@ export function ReportView({
         </div>
         {msg && (
           <p className={msg.ok ? "ok-text" : "err-text"} role="status">
-            {msg.text}{" "}
-            {msg.link && (
-              <a href={msg.link} target="_blank" rel="noreferrer">
-                Open it
-              </a>
-            )}
+            {msg.text}
           </p>
         )}
       </section>
 
       <h2 className="section-title">Preview</h2>
-      <div className="card report-page" ref={page}>
+      <div className="card report-page">
         {blocks.map((b, i) => (
           <BlockView key={i} b={b} />
         ))}
@@ -212,23 +166,10 @@ export function ReportView({
   );
 }
 
-/** The older way to copy, for browsers that don't allow the clipboard API. Keeps the formatting. */
-function copySelection(node: HTMLElement): boolean {
-  const sel = window.getSelection();
-  if (!sel) return false;
-  sel.removeAllRanges();
-  const range = document.createRange();
-  range.selectNodeContents(node);
-  sel.addRange(range);
-  const ok = document.execCommand("copy");
-  sel.removeAllRanges();
-  return ok;
-}
-
 const FONT = "Lexend, Arial, sans-serif";
 const Rich = ({ text }: { text: string }) => runs(text).map((r, i) => (r.bold ? <b key={i}>{r.text}</b> : <span key={i}>{r.text}</span>));
 
-/** Styles are inline so they come along when the preview is copied into Google Docs. */
+/** Matches the look of the exported document (see report-docx.ts). */
 function BlockView({ b }: { b: Block }) {
   switch (b.kind) {
     case "title":

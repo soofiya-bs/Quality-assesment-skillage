@@ -1,7 +1,7 @@
 /**
  * The batch report ("Quality Check Feedback Report"), in the academy's own format.
  * Everything here is worked out from one batch's answers. `composeReport` turns it into
- * simple blocks, which the preview, the clipboard copy and the Google Docs file all use,
+ * simple blocks, which the preview and the exported document both use,
  * so they always say the same thing. **double stars** mark bold text.
  */
 import { analyse, type QuestionAnalysis, type Row } from "./analysis";

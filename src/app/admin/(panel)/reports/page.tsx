@@ -30,7 +30,7 @@ export default async function ReportsPage({ searchParams }: Props) {
           <h1>Reports</h1>
           <p className="muted">
             The Quality Check Feedback Report for one batch, with teachers’ and subject feedback. Fill in the details, check the
-            preview, then open it in Google Docs to edit and share.
+            preview, then export it as an editable document.
           </p>
         </div>
       </div>
@@ -61,7 +61,6 @@ export default async function ReportsPage({ searchParams }: Props) {
               details={details}
               date={today()}
               ai={aiConfigured()}
-              googleClientId={process.env.GOOGLE_CLIENT_ID?.trim() || null}
             />
           )}
         </>

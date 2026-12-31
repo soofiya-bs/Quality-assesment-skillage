@@ -122,13 +122,7 @@ own format, with **Teachers' Feedback** and **Subject Feedback** from that batch
   weighs questions by theme, so its score can differ a little.
 - The report never adds a student's name, but comments are quoted as written: read it before sharing.
 - **Write the text with AI** (only with an OpenAI key) writes the text sections; the figures always come from the app.
-- **Copy & open Google Docs** copies the report and opens a new Google Doc: press Ctrl + V there. **Download file** gives a
-  .docx that Google Docs also opens.
-- **One click instead of paste (optional):** in [Google Cloud Console](https://console.cloud.google.com/) create a project,
-  enable the **Google Drive API**, set up the OAuth consent screen, then create an **OAuth client ID** of type *Web
-  application* with the site's address as an authorised JavaScript origin. Put the ID in Vercel as `GOOGLE_CLIENT_ID` and
-  redeploy. The button becomes **Create Google Doc** and saves into the Drive of whoever clicks it. The app only gets access
-  to the files it creates.
+- **Export as Doc** saves the details and downloads an editable `.docx`, which opens in Word and in Google Docs.
 
 **AI demo** (admin menu → **AI demo**): the same panel on made-up sample feedback (three sample batches, about 36
 responses per level), built fresh on each visit and never saved, so real responses are never touched. Without an OpenAI
