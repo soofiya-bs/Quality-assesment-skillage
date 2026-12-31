@@ -112,6 +112,24 @@ panel:
 - Voice uses the browser's built-in speech features (free; works in Chrome and Edge on computers and Android, partly in
   Safari). The microphone button only shows where the browser supports it.
 
+**Batch reports** (admin menu → **Reports**): the "Quality Check Feedback Report" for one batch and level, in the academy's
+own format, with **Teachers' Feedback** and **Subject Feedback** from that batch's answers only.
+
+- Fill in the number of students, **Prepared by** and **Submitted to**. They are saved with the batch, and the names are
+  offered for the next batch of the same department.
+- If the chosen level doesn't ask about teachers or subjects, the report uses the same batch's other feedback and says so.
+- The overall rating is the plain average of the areas in the report's table, as in the original report. The Responses page
+  weighs questions by theme, so its score can differ a little.
+- The report never adds a student's name, but comments are quoted as written: read it before sharing.
+- **Write the text with AI** (only with an OpenAI key) writes the text sections; the figures always come from the app.
+- **Copy & open Google Docs** copies the report and opens a new Google Doc: press Ctrl + V there. **Download file** gives a
+  .docx that Google Docs also opens.
+- **One click instead of paste (optional):** in [Google Cloud Console](https://console.cloud.google.com/) create a project,
+  enable the **Google Drive API**, set up the OAuth consent screen, then create an **OAuth client ID** of type *Web
+  application* with the site's address as an authorised JavaScript origin. Put the ID in Vercel as `GOOGLE_CLIENT_ID` and
+  redeploy. The button becomes **Create Google Doc** and saves into the Drive of whoever clicks it. The app only gets access
+  to the files it creates.
+
 **AI demo** (admin menu → **AI demo**): the same panel on made-up sample feedback (three sample batches, about 36
 responses per level), built fresh on each visit and never saved, so real responses are never touched. Without an OpenAI
 key, its summary and answers are worked out from the statistics and marked as demo answers. With a key, the real AI

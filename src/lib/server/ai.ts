@@ -9,6 +9,7 @@ import { demoAnswer, demoStats, demoSummary, sampleBatches, sampleRows } from ".
 import { levelNames, LEVELS, resolveLevel, viewLevel } from "../form/levels";
 import { LEVEL_IDS, type LevelId } from "../form/types";
 import { analyseOverall } from "../overall";
+import { AI_HEADINGS, parseNarrative, reportFacts, type Narrative, type Report } from "../report";
 import { listAllResponses, listBatches, listResponses } from "./admin-data";
 import { today } from "./http";
 import { getSettings, viewSettings } from "./settings";
@@ -122,6 +123,35 @@ export async function summarise(db: DB, scope: Scope): Promise<SavedSummary> {
     .values({ scope: scope.key, dataHash: scope.hash, model: r.model, text: r.text, createdAt })
     .onConflictDoUpdate({ target: aiSummaries.scope, set: { dataHash: scope.hash, model: r.model, text: r.text, createdAt } });
   return { text: r.text, createdAt: createdAt.toISOString(), current: true };
+}
+
+const REPORT_RULES = `${RULES}
+Write the text of the academy's formal "Quality Check Feedback Report" for one batch. The report already shows the tables of figures.
+Use the figures under "REPORT FIGURES" for ratings. If a number elsewhere in the data differs, the report figure wins.
+Use these exact headings, in this order:
+${AI_HEADINGS.map((h) => `## ${h.heading}${h.bullets ? " (bullets)" : " (one paragraph)"}`).join("\n")}
+(Leave the words in brackets out of the headings.)
+- Rating comment: 2 to 4 sentences on the strongest and weakest areas.
+- Teachers: 2 to 4 sentences on the feedback about individual faculty members, fair and factual.
+- Subjects: 1 to 3 sentences on the subjects.
+- Strong Positive Areas and Negative Areas: 3 to 5 bullets each, with the figures behind them.
+- Areas for Improvement: 4 to 7 concrete actions, including requests students made in their comments.
+- Activities: 1 or 2 sentences. Activity suggestions: 3 to 6 short bullets of what students would benefit from.
+- Overall Conclusion: 4 to 6 sentences.
+Formal, clear English for academy management. Plain text with "## " headings and "- " bullets. Use **bold** only for key figures and names. No tables. Never name a student, also when a comment does.`;
+
+/** The report's text sections, written by the AI. A section it leaves out keeps the app's own text. */
+export async function writeReport(db: DB, report: Report, level: LevelId, batchId: number): Promise<Narrative> {
+  if (!report.responses) throw new AiError("There are no responses to report on yet.", 400);
+  const scope = await buildScope(db, level, batchId);
+  await checkLimit(db);
+  const r = await generate({
+    instructions: REPORT_RULES,
+    input: [{ role: "user", content: `REPORT FIGURES\n${reportFacts(report)}\n\nALL FEEDBACK DATA\n${scope.context}` }, { role: "user", content: "Write the report text." }],
+    maxOutputTokens: 5000,
+  });
+  await record(db, "summary", r.model, r.usage);
+  return parseNarrative(r.text, report.narrative);
 }
 
 /** Keeps the last few turns so follow-ups ("and in DM-14?") make sense, within size limits. */

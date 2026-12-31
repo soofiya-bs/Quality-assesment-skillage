@@ -7,6 +7,7 @@ import { api } from "./api";
 const LINKS = [
   { href: "/admin", label: "Batches" },
   { href: "/admin/responses", label: "Responses & analysis" },
+  { href: "/admin/reports", label: "Reports" },
   { href: "/admin/ai-demo", label: "AI demo" },
   { href: "/admin/questions", label: "Questions" },
   { href: "/admin/settings", label: "Settings" },

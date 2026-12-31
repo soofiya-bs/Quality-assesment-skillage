@@ -54,9 +54,16 @@ export default async function ResponsesPage({ searchParams }: Props) {
             : "One row per student. Click a name to read that student’s full feedback. Feedback given while the form was anonymous has no name."}
         </p>
       </div>
-      <a className="btn btn-primary" href={exportUrl}>
-        Download Excel
-      </a>
+      <div className="head-actions">
+        {levelId !== "all" && batchId && (
+          <Link className="btn btn-ghost" href={`/admin/reports?batch=${batchId}&level=${levelId}`}>
+            Batch report
+          </Link>
+        )}
+        <a className="btn btn-primary" href={exportUrl}>
+          Download Excel
+        </a>
+      </div>
     </div>
   );
 

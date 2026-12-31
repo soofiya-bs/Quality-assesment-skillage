@@ -17,11 +17,15 @@ import { inferDepartment } from "../src/lib/departments";
 import { analyseOverall, responseScore, THEMES } from "../src/lib/overall";
 import { buildOverallWorkbook } from "../src/lib/excel";
 import { checkName, openBatches, submittedLevels, submitFeedback } from "../src/lib/server/feedback";
-import { ask, buildScope, cleanHistory, savedSummary, summarise } from "../src/lib/server/ai";
+import { ask, buildScope, cleanHistory, savedSummary, summarise, writeReport } from "../src/lib/server/ai";
 import { AiError } from "../src/lib/ai/openai";
 import { buildLevel } from "../src/lib/form/edit";
 import { saveForm, getSettings, resetForm } from "../src/lib/server/settings";
-import { getLevel, levelNames, viewLevel } from "../src/lib/form/levels";
+import { FACULTY_MATRIX_COLUMNS, getLevel, levelNames, viewLevel } from "../src/lib/form/levels";
+import { cleanDetails, composeReport, parseNarrative, reportFacts } from "../src/lib/report";
+import { reportDocument } from "../src/lib/report-docx";
+import { loadReport, reportDetails, saveReportDetails } from "../src/lib/server/report";
+import { Packer } from "docx";
 import { demoAnswer, demoStats, demoSummary, sampleRows } from "../src/lib/ai/demo";
 
 const settings = { faculty: DEFAULT_FACULTY, subjects: DEFAULT_SUBJECTS, activities: DEFAULT_ACTIVITIES, finalActivities: DEFAULT_FINAL_ACTIVITIES };
@@ -757,6 +761,94 @@ describe("submitting and analysing (database)", () => {
     assert.ok(!("error" in checkName("Asha K")));
     const res = await submitFeedback(db, { batchId: batchA, level: "final", name: "  ", answers: {} }, "2026-12-22");
     assert.equal(!res.ok && res.status, 400);
+  });
+
+  it("builds the batch report with teacher and subject feedback from that batch only", async () => {
+    const mk = async (name: string) => {
+      const b = await createBatch(db, name);
+      assert.ok("id" in b);
+      await updateBatch(db, b.id, { openLevels: ["progress", "final"] });
+      return b.id;
+    };
+    const one = await mk("DM-71");
+    const two = await mk("DM-72");
+    const level = resolveLevel("progress", settings, "AI Integrated Digital Marketing");
+    const send = async (batchId: number, name: string, change: Answers) =>
+      assert.ok((await submitFeedback(db, { batchId, level: "progress", name, answers: { ...fill(level), ...change }, named: true }, "2026-12-31")).ok);
+    const [hiba, anshid] = ["Hiba Mam", "Anshid Sir"];
+    const fac = (scores: Record<string, number>) =>
+      Object.fromEntries(settings.faculty.map((f) => [f, scores[f] ? Object.fromEntries(FACULTY_MATRIX_COLUMNS.map((c, i) => [c, i ? scores[f] : 5])) : SKIP]));
+    const subs = (n: number) => Object.fromEntries(settings.subjects.map((x, i) => [x, i ? 3 : n]));
+    await send(one, "Zubaida Person", { p_fac_matrix: fac({ [hiba]: 5, [anshid]: 3 }), p_syllabus: subs(5), p_fac_difficulties: "Hiba explains every topic very clearly to us" });
+    await send(one, "Yusuf Person", { p_fac_matrix: fac({ [hiba]: 4 }), p_syllabus: subs(4) });
+    await send(two, "Other Batch", { p_fac_matrix: fac({ [anshid]: 1 }), p_syllabus: subs(1) });
+
+    const r = (await loadReport(db, one, "progress"))!;
+    assert.equal(r.responses, 2);
+    assert.deepEqual(r.teachers!.items.map((t) => [t.name, t.n]), [[hiba, 2], [anshid, 1]], "only faculty this batch rated");
+    assert.equal(r.teachers!.items[1].avg, 3.33);
+    assert.equal(r.teachers!.items[1].best, FACULTY_MATRIX_COLUMNS[0]);
+    assert.deepEqual(r.teachers!.items[0].comments, ["Hiba explains every topic very clearly to us"]);
+    assert.equal(r.subjects!.items[0].avg, 4.5);
+    assert.equal(r.overall, Math.round((r.areas.reduce((x, y) => x + y.avg, 0) / r.areas.length) * 100) / 100);
+
+    // A level that doesn't ask about teachers or subjects uses the same batch's other feedback, and says so.
+    const f = (await loadReport(db, one, "final"))!;
+    assert.equal(f.teachers!.from, "progress");
+    assert.equal(f.subjects!.from, "progress");
+    assert.equal((await loadReport(db, 999999, "final")), null);
+
+    const details = { students: 22, preparedBy: { name: "Neha A", role: "Student Relation Officer" }, submittedTo: [{ name: "Anshid Sir", role: "Academic Head" }] };
+    const blocks = composeReport(r, details, "31/12/2026");
+    const all = JSON.stringify(blocks);
+    for (const h of ["Overview", "Feedback Rating Analysis", "Teachers’ Feedback", "Subject Feedback", "Strong Positive Areas", "Negative Areas", "Areas for Improvement", "Student Development & Academic Activity Analysis", "Overall Conclusion"])
+      assert.ok(all.includes(`"text":"${h}"`), h);
+    assert.ok(all.includes("9.1%") && all.includes("Neha A") && all.includes("Anshid Sir | Academic Head"));
+    assert.ok(all.indexOf("Overall Conclusion") < all.indexOf("Prepared by"));
+    assert.ok(!/Zubaida|Yusuf/.test(all + reportFacts(r)), "no student names");
+    // Fewer students than responses can't give a response rate.
+    assert.ok(!JSON.stringify(composeReport(r, { ...details, students: 1 }, "31/12/2026")).includes("%"));
+    const file = await Packer.toBuffer(reportDocument(blocks, "Report"));
+    assert.equal(file.subarray(0, 2).toString(), "PK");
+
+    // The AI writes the text; it gets the report's figures and never a student's name.
+    let sent = "";
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+      sent = String(init?.body);
+      const text = "## Rating comment\nWritten by AI.\n## Areas for Improvement\n- More practice";
+      return new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text }] }], usage: {} }), { status: 200 });
+    }) as typeof fetch;
+    process.env.OPENAI_API_KEY = "test-key";
+    try {
+      const n = await writeReport(db, r, "progress", one);
+      assert.equal(n.rating, "Written by AI.");
+      assert.deepEqual(n.improvements, ["More practice"]);
+      assert.equal(n.conclusion, r.narrative.conclusion);
+      assert.ok(sent.includes("## Overall Conclusion") && sent.includes("Hiba Mam 4.5"));
+      assert.ok(!/Zubaida|Yusuf/.test(sent));
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.OPENAI_API_KEY;
+    }
+
+    // The names are kept for the batch and offered to others in the same department, without the student count.
+    assert.ok(await saveReportDetails(db, one, details));
+    assert.deepEqual(await reportDetails(db, one), details);
+    assert.deepEqual(await reportDetails(db, two), { ...details, students: null });
+    assert.deepEqual((await reportDetails(db, batchA)).submittedTo, []);
+    assert.equal(typeof cleanDetails({ students: "abc" }), "string");
+    for (const id of [one, two]) await updateBatch(db, id, { openLevels: [] });
+  });
+
+  it("reads the AI's report text and keeps the app's wording for parts it left out", () => {
+    const base = { rating: "r", teachers: "t", subjects: "s", positives: ["p"], negatives: ["n"], improvements: ["i"], activities: "a", activitySuggestions: ["x"], conclusion: "c" };
+    const n = parseNarrative("## Rating comment\nGood **4.2/5**.\nNext line.\n## Strong Positive Areas\n- One\n• Two\n## Unknown\nzzz\n## Negative Areas\n", base);
+    assert.equal(n.rating, "Good **4.2/5**. Next line.");
+    assert.deepEqual(n.positives, ["One", "Two"]);
+    assert.deepEqual(n.negatives, ["n"]);
+    assert.equal(n.conclusion, "c");
+    assert.deepEqual(parseNarrative("nonsense", base), base);
   });
 
   it("does not delete a batch that has feedback", async () => {

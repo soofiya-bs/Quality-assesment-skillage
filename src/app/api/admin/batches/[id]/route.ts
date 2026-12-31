@@ -16,7 +16,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const id = Number((await ctx.params).id);
   let body: { name?: unknown; openLevels?: unknown; department?: unknown; lists?: unknown };
   try {
-    body = (await readJson(req, 2_000)) as typeof body;
+    body = (await readJson(req, 20_000)) as typeof body;
   } catch {
     return fail("Bad request.");
   }
